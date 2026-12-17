@@ -1,11 +1,13 @@
 """Isolated Intelligence Layer: Flask ML Microservice (Phase 2.1: Preprocessing & Classification)."""
+import io
 import json
 import os
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 
 import joblib
 import numpy as np
+import speech_recognition as sr
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
@@ -103,6 +105,74 @@ def classify():
             "inference_ms": round(inference_ms, 2),
             "translation_ms": round(translation_ms, 2),
             "scores": scores_map,
+        }
+    )
+
+
+def _recognize_lang(recognizer: sr.Recognizer, audio_data: sr.AudioData, lang: str) -> Tuple[Optional[str], float]:
+    """Run speech recognition for a single BCP-47 language code, returning (transcript, confidence)."""
+    try:
+        raw = recognizer.recognize_google(audio_data, language=lang, show_all=True)
+        if isinstance(raw, dict) and raw.get("alternative"):
+            best = raw["alternative"][0]
+            transcript = (best.get("transcript") or "").strip()
+            conf = float(best.get("confidence", 0.75))
+            if transcript:
+                return transcript, conf
+    except sr.UnknownValueError:
+        return None, 0.0
+    except sr.RequestError as exc:
+        raise RuntimeError(f"Speech service error: {exc}") from exc
+    return None, 0.0
+
+
+@app.route("/transcribe", methods=["POST"])
+def transcribe():
+    """Transcribe uploaded WAV audio in Malayalam, English, or auto-detect mode."""
+    audio_file = request.files.get("audio")
+    if not audio_file:
+        return jsonify({"error": "Audio WAV file is required"}), 400
+
+    lang_mode = (request.form.get("language") or "auto").strip()
+    audio_bytes = audio_file.read()
+    if len(audio_bytes) < 44:
+        return jsonify({"error": "Recorded audio is empty"}), 400
+
+    recognizer = sr.Recognizer()
+    try:
+        with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+            audio_data = recognizer.record(source)
+    except Exception:
+        return jsonify({"error": "Invalid WAV audio format"}), 400
+
+    try:
+        if lang_mode == "auto":
+            ml_text, ml_conf = _recognize_lang(recognizer, audio_data, "ml-IN")
+            en_text, en_conf = _recognize_lang(recognizer, audio_data, "en-IN")
+            if ml_text and (not en_text or ml_conf >= en_conf):
+                transcript, detected_lang, conf = ml_text, "Malayalam", ml_conf
+            elif en_text:
+                transcript, detected_lang, conf = en_text, "English", en_conf
+            else:
+                return jsonify({"error": "Could not understand speech in Malayalam or English. Please speak clearly and try again."}), 422
+        else:
+            transcript, conf = _recognize_lang(recognizer, audio_data, lang_mode)
+            if not transcript and lang_mode == "en-IN":
+                transcript, conf = _recognize_lang(recognizer, audio_data, "en-US")
+            if not transcript:
+                return jsonify({"error": f"Could not recognize speech for {lang_mode}. Please speak clearly and try again."}), 422
+            detected_lang = "Malayalam" if lang_mode.startswith("ml") else "English"
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+    translated_text, lang_name, was_translated = translate_to_english(transcript)
+    return jsonify(
+        {
+            "transcript": transcript,
+            "language_detected": lang_name if detected_lang == "Malayalam" else detected_lang,
+            "was_translated": was_translated,
+            "translated_text": translated_text,
+            "confidence": round(conf, 3),
         }
     )
 

@@ -1,7 +1,21 @@
 """Unit and evaluation tests for Phase 2.1 Intelligence Layer."""
+import io
+import wave
+from unittest.mock import patch
+
 from app import app
 from preprocessor import preprocess_text
 from train_model import train_and_evaluate
+
+
+def _make_dummy_wav() -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 1600)
+    return buf.getvalue()
 
 
 def test_preprocess_removes_stopwords_and_markup():
@@ -47,3 +61,39 @@ def test_malayalam_translation_classification():
     assert body["language_detected"] == "Malayalam"
     assert body["was_translated"] is True
     assert body["department_code"] == "PWD"
+
+
+def test_transcribe_auto_detect_malayalam_and_english():
+    client = app.test_client()
+    wav_bytes = _make_dummy_wav()
+
+    with patch("app._recognize_lang") as mock_rec:
+        mock_rec.side_effect = [
+            ("റോഡിൽ വലിയ കുഴി", 0.91),
+            ("road pothole", 0.62),
+        ]
+        res = client.post(
+            "/transcribe",
+            data={"audio": (io.BytesIO(wav_bytes), "voice.wav"), "language": "auto"},
+            content_type="multipart/form-data",
+        )
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["language_detected"] == "Malayalam"
+        assert body["was_translated"] is True
+        assert body["transcript"] == "റോഡിൽ വലിയ കുഴി"
+
+    with patch("app._recognize_lang") as mock_rec:
+        mock_rec.side_effect = [
+            (None, 0.0),
+            ("Broken water pipe near school", 0.89),
+        ]
+        res2 = client.post(
+            "/transcribe",
+            data={"audio": (io.BytesIO(wav_bytes), "voice.wav"), "language": "auto"},
+            content_type="multipart/form-data",
+        )
+        assert res2.status_code == 200
+        body2 = res2.get_json()
+        assert body2["language_detected"] == "English"
+        assert body2["transcript"] == "Broken water pipe near school"

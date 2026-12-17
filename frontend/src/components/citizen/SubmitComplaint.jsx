@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../../api';
+import { startWavRecording } from '../../utils/wavRecorder';
 import LeafletMap from '../LeafletMap';
 
 const WARDS = ['Ward 14', 'Ward Central', 'Ward 7', 'Ward 9', 'Ward 3'];
@@ -23,6 +24,11 @@ const MALAYALAM_RE = /[\u0D00-\u0D7F]/;
 export default function SubmitComplaint({ user, onSubmitted }) {
   const [text, setText] = useState('');
   const [inputMode, setInputMode] = useState('text');
+  const [voiceLang, setVoiceLang] = useState(() =>
+    user?.preferred_language === 'Malayalam' ? 'ml-IN' : 'auto'
+  );
+  const [interimText, setInterimText] = useState('');
+  const [transcribing, setTranscribing] = useState(false);
   const [lat, setLat] = useState(8.697);
   const [lng, setLng] = useState(76.815);
   const [ward, setWard] = useState('Ward 14');
@@ -36,6 +42,7 @@ export default function SubmitComplaint({ user, onSubmitted }) {
   const [createdTicket, setCreatedTicket] = useState(null);
 
   const recognitionRef = useRef(null);
+  const wavSessionRef = useRef(null);
   const isMalayalam = MALAYALAM_RE.test(text);
 
   useEffect(() => {
@@ -74,36 +81,132 @@ export default function SubmitComplaint({ user, onSubmitted }) {
     );
   };
 
-  const toggleVoiceInput = () => {
+  const stopAndTranscribeWav = async (langToUse) => {
+    if (!wavSessionRef.current) return;
+    setListening(false);
+    setTranscribing(true);
+    try {
+      const wavBlob = await wavSessionRef.current.stop();
+      wavSessionRef.current = null;
+      const res = await api.transcribeAudio(wavBlob, langToUse);
+      if (res?.transcript) {
+        setText((prev) => `${prev ? `${prev} ` : ''}${res.transcript}`.slice(0, 500));
+        setInputMode('voice');
+      }
+    } catch (err) {
+      setError(err.message || 'Could not transcribe voice audio.');
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
+  const startWavFallback = async (langToUse) => {
+    try {
+      const session = await startWavRecording();
+      wavSessionRef.current = session;
+      setListening(true);
+    } catch (err) {
+      setListening(false);
+      setError(err.message || 'Microphone access denied.');
+    }
+  };
+
+  const startSpeechRecognition = (langCode, allowEnUsFallback = true) => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setError('Voice dictation is not supported in this browser. Please type your complaint.');
+      startWavFallback(langCode);
       return;
     }
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-    setError('');
+
     const rec = new SpeechRec();
-    rec.lang = isMalayalam || user?.preferred_language === 'Malayalam' ? 'ml-IN' : 'en-IN';
-    rec.interimResults = false;
+    rec.lang = langCode;
+    rec.continuous = true;
+    rec.interimResults = true;
     rec.maxAlternatives = 1;
+
     rec.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      setText((prev) => `${prev ? `${prev} ` : ''}${transcript}`.slice(0, 500));
-      setInputMode('voice');
-      setListening(false);
+      let finalChunk = '';
+      let interimChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const piece = event.results[i][0]?.transcript || '';
+        if (event.results[i].isFinal) {
+          finalChunk += `${piece} `;
+        } else {
+          interimChunk += piece;
+        }
+      }
+      setInterimText(interimChunk.trim());
+      if (finalChunk.trim()) {
+        setText((prev) => `${prev ? `${prev} ` : ''}${finalChunk.trim()}`.slice(0, 500));
+        setInputMode('voice');
+      }
     };
-    rec.onerror = () => {
+
+    rec.onerror = (event) => {
+      const code = event?.error;
+      setInterimText('');
+      recognitionRef.current = null;
+
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setListening(false);
+        setError('Microphone permission denied. Please allow microphone access in browser settings.');
+        return;
+      }
+      if (code === 'audio-capture') {
+        setListening(false);
+        setError('No microphone detected on this device.');
+        return;
+      }
+      if (code === 'language-not-supported' && langCode === 'en-IN' && allowEnUsFallback) {
+        startSpeechRecognition('en-US', false);
+        return;
+      }
+      if (code === 'network' || code === 'language-not-supported') {
+        // Fallback to server-side WAV transcription when browser speech engine fails
+        startWavFallback(langCode);
+        return;
+      }
       setListening(false);
-      setError('Could not capture voice audio; please type your complaint instead.');
+      if (code === 'no-speech') {
+        setError('No speech detected. Speak closer to the mic or switch Voice Language.');
+      } else {
+        setError(`Voice capture error (${code || 'unknown'}). Please try again or type.`);
+      }
     };
-    rec.onend = () => setListening(false);
+
+    rec.onend = () => {
+      setInterimText('');
+      setListening(false);
+      recognitionRef.current = null;
+    };
+
     recognitionRef.current = rec;
     setListening(true);
     rec.start();
+  };
+
+  const toggleVoiceInput = async () => {
+    setError('');
+    if (listening) {
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        recognitionRef.current = null;
+        setInterimText('');
+        setListening(false);
+        return;
+      }
+      if (wavSessionRef.current) {
+        await stopAndTranscribeWav(voiceLang);
+        return;
+      }
+    }
+
+    if (voiceLang === 'auto') {
+      await startWavFallback('auto');
+      return;
+    }
+
+    startSpeechRecognition(voiceLang, true);
   };
 
   const handleFileChange = (e) => {
@@ -238,17 +341,51 @@ export default function SubmitComplaint({ user, onSubmitted }) {
               </button>
             </span>
 
-            <button
-              type="button"
-              onClick={toggleVoiceInput}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold ${
-                listening ? 'bg-red-600 text-white animate-pulse' : 'bg-teal-700 hover:bg-teal-800 text-white'
-              }`}
-            >
-              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-              {listening ? 'Listening...' : 'Voice Input'}
-            </button>
+            <div className="flex items-center gap-2">
+              <select
+                value={voiceLang}
+                disabled={listening || transcribing}
+                onChange={(e) => setVoiceLang(e.target.value)}
+                aria-label="Voice input language"
+                className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700"
+              >
+                <option value="auto">Auto (Ml / En)</option>
+                <option value="ml-IN">Malayalam (ml-IN)</option>
+                <option value="en-IN">English (en-IN)</option>
+              </select>
+
+              <button
+                type="button"
+                disabled={transcribing}
+                onClick={toggleVoiceInput}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                  listening
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-teal-700 hover:bg-teal-800 disabled:bg-teal-400 text-white'
+                }`}
+              >
+                {transcribing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Transcribing...
+                  </>
+                ) : listening ? (
+                  <>
+                    <MicOff className="w-4 h-4" /> {wavSessionRef.current ? 'Stop & Transcribe' : 'Listening... (Stop)'}
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" /> Voice Input
+                  </>
+                )}
+              </button>
+            </div>
           </div>
+
+          {interimText && (
+            <div className="rounded-lg bg-teal-50 border border-teal-200 px-3 py-1.5 text-xs text-teal-800 italic">
+              Hearing: {interimText}
+            </div>
+          )}
 
           {(previewLoading || preview) && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">

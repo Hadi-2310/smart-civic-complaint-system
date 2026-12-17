@@ -74,3 +74,20 @@ def get_ml_metrics() -> Dict:
     except requests.RequestException:
         pass
     return {"error": "ML metrics unavailable (start ml_service on port 5001)"}
+
+
+def transcribe_audio(audio_bytes: bytes, filename: str, language: str = "auto") -> tuple[Dict, int]:
+    """Forward WAV audio to isolated ML service /transcribe endpoint."""
+    try:
+        resp = requests.post(
+            f"{ML_SERVICE_URL}/transcribe",
+            files={"audio": (filename or "recording.wav", audio_bytes, "audio/wav")},
+            data={"language": language},
+            timeout=15,
+        )
+        try:
+            return resp.json(), resp.status_code
+        except ValueError:
+            return {"error": "Invalid response from transcription service"}, 502
+    except requests.RequestException:
+        return {"error": "ML transcription service is unavailable (ensure ml_service is running on port 5001)"}, 503

@@ -60,6 +60,12 @@ export const api = {
     apiFetch('/auth/profile', { method: 'PATCH', body: JSON.stringify(payload) }),
   previewTriage: (payload) =>
     apiFetch('/complaints/preview', { method: 'POST', body: JSON.stringify(payload) }),
+  transcribeAudio: (wavBlob, language = 'auto') => {
+    const fd = new FormData();
+    fd.append('audio', wavBlob, 'voice.wav');
+    fd.append('language', language);
+    return apiFetch('/transcribe', { method: 'POST', body: fd });
+  },
   submitComplaint: (formData) =>
     apiFetch('/complaints', { method: 'POST', body: formData }),
   listComplaints: (needsReviewOnly = false) =>

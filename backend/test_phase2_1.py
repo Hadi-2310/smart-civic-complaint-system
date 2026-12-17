@@ -1,5 +1,6 @@
 """Integration tests for Phase 2.1: Intake, Validation, Classification & Manual Review."""
 import io
+from unittest.mock import patch
 import pytest
 
 from app import create_app
@@ -71,3 +72,14 @@ def test_manual_review_confirmation_by_officer(client):
     assert updated["department_code"] == "SWA"
     assert updated["needs_review"] is False
     assert updated["status"] == "Classified"
+
+
+def test_transcribe_proxy_endpoint(client):
+    with patch("app.transcribe_audio", return_value=({"transcript": "Large pothole", "language_detected": "English"}, 200)):
+        res = client.post(
+            "/api/transcribe",
+            data={"audio": (io.BytesIO(b"RIFF0000WAVEfmt "), "voice.wav"), "language": "auto"},
+            content_type="multipart/form-data",
+        )
+        assert res.status_code == 200
+        assert res.get_json()["transcript"] == "Large pothole"

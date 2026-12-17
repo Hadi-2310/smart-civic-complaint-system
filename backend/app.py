@@ -14,7 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 from models import Complaint, ComplaintAttachment, Department, StatusHistory, UserAccount, db, utcnow
-from services.ml_client import classify_complaint, get_ml_metrics
+from services.ml_client import classify_complaint, get_ml_metrics, transcribe_audio
 from services.seed_data import seed_database
 
 ALLOWED_IMAGE_EXTS = {"png", "jpg", "jpeg"}
@@ -170,6 +170,16 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/ml-metrics", methods=["GET"])
     def ml_metrics():
         return jsonify(get_ml_metrics())
+
+    @app.route("/api/transcribe", methods=["POST"])
+    def transcribe_endpoint():
+        """Proxy recorded WAV audio to ML service for Malayalam/English speech-to-text."""
+        audio_file = request.files.get("audio")
+        if not audio_file:
+            return jsonify({"error": "Audio file is required"}), 400
+        language = request.form.get("language", "auto")
+        payload, status_code = transcribe_audio(audio_file.read(), audio_file.filename, language)
+        return jsonify(payload), status_code
 
     @app.route("/api/uploads/<path:filename>", methods=["GET"])
     def serve_upload(filename):
