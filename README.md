@@ -2,8 +2,6 @@
 
 A decoupled, three-tier open-source civic grievance redressal platform built in structured **Phase II** milestones matching the Phase I Design Report.
 
-> Note: An early end-to-end prototype is preserved on the [`backup/full-prototype`](../../tree/backup/full-prototype) branch.
-
 ## Phase II Roadmap
 
 - **Phase 2.1 — Intake, Preprocessing & Classification (Modules 1 & 2)** *(In Progress)*
