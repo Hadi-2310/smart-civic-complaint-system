@@ -1,0 +1,138 @@
+{
+  "total_samples": 150,
+  "train_samples": 120,
+  "test_samples": 30,
+  "classes": [
+    "ELB",
+    "GMC",
+    "PWD",
+    "SWA",
+    "WSB"
+  ],
+  "test_accuracy": 0.9333,
+  "macro_precision": 0.9417,
+  "macro_recall": 0.9417,
+  "macro_f1": 0.9386,
+  "cv_5fold_macro_f1_mean": 0.9176,
+  "cv_5fold_macro_f1_std": 0.0802,
+  "confusion_matrix": [
+    [
+      5,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      5,
+      1,
+      0,
+      0
+    ],
+    [
+      1,
+      0,
+      7,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      5,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      6
+    ]
+  ],
+  "threshold_curve": [
+    {
+      "threshold": 0.1,
+      "manual_review_share": 0.1667,
+      "auto_routed_accuracy": 1.0
+    },
+    {
+      "threshold": 0.15,
+      "manual_review_share": 0.1667,
+      "auto_routed_accuracy": 1.0
+    },
+    {
+      "threshold": 0.2,
+      "manual_review_share": 0.2667,
+      "auto_routed_accuracy": 1.0
+    },
+    {
+      "threshold": 0.25,
+      "manual_review_share": 0.2667,
+      "auto_routed_accuracy": 1.0
+    },
+    {
+      "threshold": 0.35,
+      "manual_review_share": 0.3667,
+      "auto_routed_accuracy": 1.0
+    },
+    {
+      "threshold": 0.5,
+      "manual_review_share": 0.4333,
+      "auto_routed_accuracy": 1.0
+    }
+  ],
+  "classification_report": {
+    "ELB": {
+      "precision": 0.8333333333333334,
+      "recall": 1.0,
+      "f1-score": 0.9090909090909091,
+      "support": 5.0
+    },
+    "GMC": {
+      "precision": 1.0,
+      "recall": 0.8333333333333334,
+      "f1-score": 0.9090909090909091,
+      "support": 6.0
+    },
+    "PWD": {
+      "precision": 0.875,
+      "recall": 0.875,
+      "f1-score": 0.875,
+      "support": 8.0
+    },
+    "SWA": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 5.0
+    },
+    "WSB": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 6.0
+    },
+    "accuracy": 0.9333333333333333,
+    "macro avg": {
+      "precision": 0.9416666666666668,
+      "recall": 0.9416666666666668,
+      "f1-score": 0.9386363636363637,
+      "support": 30.0
+    },
+    "weighted avg": {
+      "precision": 0.9388888888888889,
+      "recall": 0.9333333333333333,
+      "f1-score": 0.9333333333333333,
+      "support": 30.0
+    }
+  },
+  "avg_inference_ms": 0.281,
+  "malayalam_eval": {
+    "samples": 10,
+    "english_ref_accuracy": 1.0,
+    "translated_ml_accuracy": 0.9
+  }
+}

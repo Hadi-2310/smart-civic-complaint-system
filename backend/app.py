@@ -1,0 +1,474 @@
+"""Application Layer (Phase 2.1): Intake, Preprocessing, Auth, and ML Classification REST API."""
+import os
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from pathlib import Path
+from typing import Optional
+
+import jwt
+from flask import Flask, jsonify, request, send_from_directory
+from flask_cors import CORS
+from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
+
+from models import Complaint, ComplaintAttachment, Department, StatusHistory, UserAccount, db, utcnow
+from services.ml_client import classify_complaint, get_ml_metrics
+from services.seed_data import seed_database
+
+ALLOWED_IMAGE_EXTS = {"png", "jpg", "jpeg"}
+_OTP_STORE = {}
+
+
+def mask_phone(phone: str) -> str:
+    digits = re.sub(r"\s+", "", phone or "")
+    if len(digits) <= 6:
+        return "***"
+    return f"{digits[:5]}*** **{digits[-3:]}"
+
+
+def mask_email(email: str) -> str:
+    if "@" not in (email or ""):
+        return "***"
+    local, domain = email.split("@", 1)
+    prefix = local[:2] if len(local) >= 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
+
+def create_app(test_config: Optional[dict] = None) -> Flask:
+    app = Flask(__name__)
+
+    base_dir = Path(__file__).resolve().parent
+    default_db = f"sqlite:///{(base_dir / 'civic_sense.db').as_posix()}"
+
+    app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL", default_db)
+    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "smart-civic-dev-secret")
+    app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
+    app.config["UPLOAD_DIR"] = os.environ.get("UPLOAD_DIR", str(base_dir / "uploads"))
+
+    if test_config:
+        app.config.update(test_config)
+
+    Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+
+    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    db.init_app(app)
+
+    with app.app_context():
+        db.create_all()
+        seed_database(app)
+
+    def make_token(user: UserAccount) -> str:
+        payload = {
+            "user_id": user.user_id,
+            "role": user.role,
+            "email": user.email,
+            "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        }
+        return jwt.encode(payload, app.config["SECRET_KEY"], algorithm="HS256")
+
+    def get_current_user() -> Optional[UserAccount]:
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return None
+        token = auth_header.split(" ", 1)[1].strip()
+        try:
+            decoded = jwt.decode(token, app.config["SECRET_KEY"], algorithms=["HS256"])
+            return db.session.get(UserAccount, decoded.get("user_id"))
+        except Exception:
+            return None
+
+    def require_auth(roles=None):
+        def decorator(fn):
+            @wraps(fn)
+            def wrapper(*args, **kwargs):
+                user = get_current_user()
+                if not user:
+                    return jsonify({"error": "Authentication required"}), 401
+                if roles and user.role not in roles:
+                    return jsonify({"error": "Insufficient permissions"}), 403
+                return fn(user, *args, **kwargs)
+
+            return wrapper
+
+        return decorator
+
+    def serialize_user(user: UserAccount) -> dict:
+        return {
+            "user_id": user.user_id,
+            "full_name": user.full_name,
+            "phone_masked": mask_phone(user.phone),
+            "email_masked": mask_email(user.email),
+            "email": user.email,
+            "role": user.role,
+            "department_id": user.department_id,
+            "preferred_language": user.preferred_language,
+        }
+
+    def serialize_complaint(comp: Complaint) -> dict:
+        history = (
+            StatusHistory.query.filter_by(complaint_id=comp.complaint_id)
+            .order_by(StatusHistory.changed_at.asc())
+            .all()
+        )
+        attachments = ComplaintAttachment.query.filter_by(complaint_id=comp.complaint_id).all()
+        return {
+            "complaint_id": comp.complaint_id,
+            "ticket_no": comp.ticket_no,
+            "description_original": comp.description_original,
+            "description_en": comp.description_en,
+            "input_mode": comp.input_mode,
+            "language_detected": comp.language_detected,
+            "latitude": comp.latitude,
+            "longitude": comp.longitude,
+            "ward": comp.ward,
+            "department_id": comp.department_id,
+            "department": comp.department.name if comp.department else "",
+            "department_code": comp.department.code if comp.department else "",
+            "confidence": round(comp.confidence, 3),
+            "needs_review": comp.needs_review,
+            "status": comp.status,
+            "created_at": comp.created_at.isoformat() + "Z",
+            "timeline": [
+                {
+                    "status": h.new_status,
+                    "remark": h.remark,
+                    "time": h.changed_at.strftime("%H:%M"),
+                    "timestamp": h.changed_at.isoformat() + "Z",
+                }
+                for h in history
+            ],
+            "attachments": [
+                {"attachment_id": a.attachment_id, "file_url": a.file_url, "media_type": a.media_type}
+                for a in attachments
+            ],
+        }
+
+    # -------------------- Health & Reference --------------------
+    @app.route("/api/health", methods=["GET"])
+    def health():
+        return jsonify({"status": "ok", "phase": "2.1", "complaints": Complaint.query.count()})
+
+    @app.route("/api/departments", methods=["GET"])
+    def list_departments():
+        depts = Department.query.order_by(Department.department_id).all()
+        return jsonify(
+            [
+                {
+                    "department_id": d.department_id,
+                    "name": d.name,
+                    "code": d.code,
+                    "default_sla_hours": d.default_sla_hours,
+                    "base_severity": d.base_severity,
+                }
+                for d in depts
+            ]
+        )
+
+    @app.route("/api/ml-metrics", methods=["GET"])
+    def ml_metrics():
+        return jsonify(get_ml_metrics())
+
+    @app.route("/api/uploads/<path:filename>", methods=["GET"])
+    def serve_upload(filename):
+        return send_from_directory(app.config["UPLOAD_DIR"], filename)
+
+    # -------------------- Auth & Profile --------------------
+    @app.route("/api/auth/register", methods=["POST"])
+    def register():
+        data = request.get_json(silent=True) or {}
+        full_name = (data.get("full_name") or "").strip()
+        phone = (data.get("phone") or "").strip()
+        email = (data.get("email") or "").strip().lower()
+        password = data.get("password") or ""
+        if not full_name or not phone or not email or len(password) < 6:
+            return jsonify({"error": "Name, phone, email, and password (min 6 chars) are required"}), 400
+        if UserAccount.query.filter_by(email=email).first():
+            return jsonify({"error": "An account with this email already exists"}), 409
+
+        user = UserAccount(
+            full_name=full_name,
+            phone=phone,
+            email=email,
+            password_hash=generate_password_hash(password),
+            role="citizen",
+            preferred_language=data.get("preferred_language", "English"),
+        )
+        db.session.add(user)
+        db.session.commit()
+        return jsonify({"token": make_token(user), "user": serialize_user(user)}), 201
+
+    @app.route("/api/auth/login", methods=["POST"])
+    def login():
+        data = request.get_json(silent=True) or {}
+        email = (data.get("email") or "").strip().lower()
+        password = data.get("password") or ""
+        user = UserAccount.query.filter_by(email=email).first()
+        if not user or not check_password_hash(user.password_hash, password):
+            return jsonify({"error": "Invalid email or password"}), 401
+        return jsonify({"token": make_token(user), "user": serialize_user(user)})
+
+    @app.route("/api/auth/send-otp", methods=["POST"])
+    def send_otp():
+        data = request.get_json(silent=True) or {}
+        email = (data.get("email") or "").strip().lower()
+        if not email:
+            return jsonify({"error": "Email is required"}), 400
+        otp_code = "482910"
+        _OTP_STORE[email] = otp_code
+        return jsonify({"message": "OTP sent to registered email", "demo_otp": otp_code})
+
+    @app.route("/api/auth/verify-otp", methods=["POST"])
+    def verify_otp():
+        data = request.get_json(silent=True) or {}
+        email = (data.get("email") or "").strip().lower()
+        otp = (data.get("otp") or "").strip()
+        if not email or _OTP_STORE.get(email) != otp:
+            return jsonify({"error": "Invalid or expired OTP"}), 401
+        _OTP_STORE.pop(email, None)
+        user = UserAccount.query.filter_by(email=email).first()
+        if not user:
+            user = UserAccount(
+                full_name=data.get("full_name") or email.split("@")[0].title(),
+                phone=data.get("phone") or "+91 98000 00000",
+                email=email,
+                password_hash=generate_password_hash(uuid.uuid4().hex),
+                role="citizen",
+            )
+            db.session.add(user)
+            db.session.commit()
+        return jsonify({"token": make_token(user), "user": serialize_user(user)})
+
+    @app.route("/api/auth/me", methods=["GET"])
+    @require_auth()
+    def me(user: UserAccount):
+        return jsonify({"user": serialize_user(user)})
+
+    @app.route("/api/auth/profile", methods=["PATCH"])
+    @require_auth()
+    def update_profile(user: UserAccount):
+        data = request.get_json(silent=True) or {}
+        if data.get("full_name"):
+            user.full_name = str(data["full_name"]).strip()[:100]
+        if data.get("preferred_language") in ("English", "Malayalam"):
+            user.preferred_language = data["preferred_language"]
+        db.session.commit()
+        return jsonify({"user": serialize_user(user)})
+
+    # -------------------- Phase 2.1: Intake & Classification --------------------
+    @app.route("/api/complaints/preview", methods=["POST"])
+    def preview_triage():
+        """Live AI automated department routing preview."""
+        data = request.get_json(silent=True) or {}
+        text = (data.get("text") or "").strip()
+        if len(text) < 5:
+            return jsonify({"error": "Enter at least 5 characters for preview"}), 400
+
+        conf_thresh = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.25"))
+        ml_res = classify_complaint(text, conf_thresh)
+        dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
+
+        return jsonify(
+            {
+                "department_code": dept.code,
+                "department_name": dept.name,
+                "confidence": ml_res["confidence"],
+                "margin": ml_res.get("margin", 0.0),
+                "needs_review": ml_res["needs_review"],
+                "language_detected": ml_res["language_detected"],
+                "was_translated": ml_res["was_translated"],
+                "translated_text": ml_res["translated_text"],
+                "preprocessed_text": ml_res.get("preprocessed_text", ""),
+                "inference_ms": ml_res.get("inference_ms", 0.0),
+            }
+        )
+
+    @app.route("/api/complaints", methods=["GET", "POST"])
+    def complaints_collection():
+        if request.method == "GET":
+            needs_review = request.args.get("needs_review")
+            query = Complaint.query.order_by(Complaint.created_at.desc())
+            if needs_review == "true":
+                query = query.filter(Complaint.needs_review.is_(True))
+            return jsonify([serialize_complaint(c) for c in query.limit(100).all()])
+
+        if request.content_type and "multipart/form-data" in request.content_type:
+            raw_text = (request.form.get("text") or "").strip()
+            input_mode = request.form.get("input_mode", "text")
+            lat_raw = request.form.get("latitude")
+            lng_raw = request.form.get("longitude")
+            ward = (request.form.get("ward") or "Ward 14").strip()[:50]
+            files = request.files.getlist("photos")
+        else:
+            data = request.get_json(silent=True) or {}
+            raw_text = (data.get("text") or "").strip()
+            input_mode = data.get("input_mode", "text")
+            lat_raw = data.get("latitude")
+            lng_raw = data.get("longitude")
+            ward = (data.get("ward") or "Ward 14").strip()[:50]
+            files = []
+
+        clean_text = re.sub(r"<[^>]+>", " ", raw_text)
+        clean_text = re.sub(r"\s+", " ", clean_text).strip()
+        if len(clean_text) < 10 or len(clean_text) > 500:
+            return jsonify({"error": "Complaint description must be between 10 and 500 characters"}), 400
+        if input_mode not in ("text", "voice"):
+            input_mode = "text"
+
+        try:
+            lat = float(lat_raw)
+            lng = float(lng_raw)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Valid GPS latitude and longitude are required"}), 400
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+            return jsonify({"error": "Latitude must be -90..90 and longitude -180..180"}), 400
+
+        if len(files) > 3:
+            return jsonify({"error": "Maximum 3 photos allowed"}), 400
+
+        user = get_current_user()
+        if not user:
+            user = UserAccount.query.filter_by(role="citizen").first()
+            if not user:
+                return jsonify({"error": "No citizen account found"}), 400
+
+        now = utcnow()
+        conf_thresh = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.25"))
+        ml_res = classify_complaint(clean_text, conf_thresh)
+
+        dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
+        translated_en = ml_res["translated_text"]
+
+        year = now.year
+        seq_num = (Complaint.query.count() or 0) + 123
+        ticket_no = f"SCC-{year}-{seq_num:04d}"
+        while Complaint.query.filter_by(ticket_no=ticket_no).first():
+            seq_num += 1
+            ticket_no = f"SCC-{year}-{seq_num:04d}"
+
+        initial_status = "Submitted" if ml_res["needs_review"] else "Classified"
+
+        comp = Complaint(
+            ticket_no=ticket_no,
+            citizen_id=user.user_id,
+            input_mode=input_mode,
+            language_detected=ml_res["language_detected"],
+            description_original=clean_text,
+            description_en=translated_en,
+            latitude=round(lat, 6),
+            longitude=round(lng, 6),
+            ward=ward,
+            department_id=dept.department_id,
+            confidence=ml_res["confidence"],
+            needs_review=ml_res["needs_review"],
+            status=initial_status,
+            created_at=now,
+        )
+        db.session.add(comp)
+        db.session.flush()
+
+        db.session.add(
+            StatusHistory(
+                complaint_id=comp.complaint_id,
+                old_status=None,
+                new_status="Submitted",
+                changed_by=user.user_id,
+                remark="Complaint received via Citizen Portal",
+                changed_at=now,
+            )
+        )
+        if not ml_res["needs_review"]:
+            db.session.add(
+                StatusHistory(
+                    complaint_id=comp.complaint_id,
+                    old_status="Submitted",
+                    new_status="Classified",
+                    changed_by=None,
+                    remark=f"Auto-routed to {dept.name} (confidence {ml_res['confidence']:.2f})",
+                    changed_at=now,
+                )
+            )
+        else:
+            db.session.add(
+                StatusHistory(
+                    complaint_id=comp.complaint_id,
+                    old_status="Submitted",
+                    new_status="Submitted",
+                    changed_by=None,
+                    remark="Low confidence prediction — routed to manual review",
+                    changed_at=now,
+                )
+            )
+
+        for file_storage in files:
+            if not file_storage or not file_storage.filename:
+                continue
+            ext = file_storage.filename.rsplit(".", 1)[-1].lower() if "." in file_storage.filename else ""
+            if ext not in ALLOWED_IMAGE_EXTS:
+                db.session.rollback()
+                return jsonify({"error": "Only JPEG and PNG attachments are supported"}), 400
+            safe_name = f"{ticket_no}_{uuid.uuid4().hex[:8]}_{secure_filename(file_storage.filename)}"
+            upload_root = Path(app.config["UPLOAD_DIR"])
+            upload_root.mkdir(parents=True, exist_ok=True)
+            save_path = upload_root / safe_name
+            file_storage.save(str(save_path))
+            db.session.add(
+                ComplaintAttachment(
+                    complaint_id=comp.complaint_id,
+                    file_url=f"/api/uploads/{safe_name}",
+                    media_type="image/png" if ext == "png" else "image/jpeg",
+                    uploaded_at=now,
+                )
+            )
+
+        db.session.commit()
+        return jsonify(serialize_complaint(comp)), 201
+
+    @app.route("/api/complaints/<string:ticket_no>", methods=["GET"])
+    def get_complaint(ticket_no: str):
+        norm = ticket_no.strip().upper()
+        comp = Complaint.query.filter_by(ticket_no=norm).first()
+        if not comp:
+            return jsonify({"error": f"Ticket {ticket_no} not found"}), 404
+        return jsonify(serialize_complaint(comp))
+
+    @app.route("/api/complaints/<string:ticket_no>/review", methods=["PATCH"])
+    @require_auth(roles=("officer", "admin"))
+    def manual_review_confirm(user: UserAccount, ticket_no: str):
+        """Official confirms or reassigns department for low-confidence predictions."""
+        comp = Complaint.query.filter_by(ticket_no=ticket_no.strip().upper()).first()
+        if not comp:
+            return jsonify({"error": "Ticket not found"}), 404
+        data = request.get_json(silent=True) or {}
+        dept_code = (data.get("department_code") or "").strip().upper()
+        dept = Department.query.filter_by(code=dept_code).first()
+        if not dept:
+            return jsonify({"error": "Valid department_code is required"}), 400
+
+        old_status = comp.status
+        comp.department_id = dept.department_id
+        comp.needs_review = False
+        comp.status = "Classified"
+        db.session.add(
+            StatusHistory(
+                complaint_id=comp.complaint_id,
+                old_status=old_status,
+                new_status="Classified",
+                changed_by=user.user_id,
+                remark=f"Manual review confirmed: routed to {dept.name}",
+                changed_at=utcnow(),
+            )
+        )
+        db.session.commit()
+        return jsonify(serialize_complaint(comp))
+
+    return app
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=False)
