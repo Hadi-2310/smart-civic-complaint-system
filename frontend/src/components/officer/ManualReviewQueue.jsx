@@ -35,7 +35,12 @@ export default function ManualReviewQueue({ user, onOpenLogin }) {
     }
     const chosenCode = selections[ticketNo] || defaultCode;
     try {
-      await api.confirmReview(ticketNo, chosenCode);
+      const updated = await api.confirmReview(ticketNo, chosenCode);
+      setComplaints((prev) =>
+        onlyReview
+          ? prev.filter((item) => item.ticket_no !== ticketNo)
+          : prev.map((item) => (item.ticket_no === ticketNo ? updated : item))
+      );
       setMsg(`${ticketNo} confirmed and routed to ${chosenCode}.`);
       await loadAll();
     } catch (error) {
