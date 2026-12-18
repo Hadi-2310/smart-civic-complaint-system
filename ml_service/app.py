@@ -83,7 +83,14 @@ def classify():
     margin = compute_confidence_margin(decision_scores)
 
     confidence_norm = float(1.0 / (1.0 + np.exp(-margin)))
-    needs_review = bool(margin < threshold or len(cleaned_tokens_text.split()) < 2)
+    too_short = len(cleaned_tokens_text.split()) < 2
+    low_margin = margin < threshold
+    needs_review = bool(low_margin or too_short)
+    review_reason = (
+        "Insufficient descriptive keywords after preprocessing"
+        if too_short
+        else (f"Low confidence margin ({margin:.3f} < {threshold})" if low_margin else None)
+    )
     inference_ms = (time.perf_counter() - t_inf_start) * 1000.0
 
     scores_map = {
@@ -98,6 +105,7 @@ def classify():
             "confidence": round(confidence_norm, 3),
             "margin": round(margin, 4),
             "needs_review": needs_review,
+            "review_reason": review_reason,
             "language_detected": language_detected,
             "was_translated": was_translated,
             "translated_text": translated_text,

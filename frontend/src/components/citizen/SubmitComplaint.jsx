@@ -60,7 +60,7 @@ export default function SubmitComplaint({ user, onSubmitted }) {
       } finally {
         setPreviewLoading(false);
       }
-    }, 350);
+    }, 600);
     return () => clearTimeout(timer);
   }, [text]);
 
@@ -421,7 +421,7 @@ export default function SubmitComplaint({ user, onSubmitted }) {
                   )}
                   {preview.needs_review && (
                     <div className="text-amber-700 font-semibold">
-                      Low confidence margin ({preview.margin}) — will be routed to Manual Review
+                      {preview.review_reason || `Low confidence margin (${preview.margin})`} — will be routed to Manual Review
                     </div>
                   )}
                 </div>

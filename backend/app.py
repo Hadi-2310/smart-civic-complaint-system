@@ -287,6 +287,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 "confidence": ml_res["confidence"],
                 "margin": ml_res.get("margin", 0.0),
                 "needs_review": ml_res["needs_review"],
+                "review_reason": ml_res.get("review_reason"),
                 "language_detected": ml_res["language_detected"],
                 "was_translated": ml_res["was_translated"],
                 "translated_text": ml_res["translated_text"],

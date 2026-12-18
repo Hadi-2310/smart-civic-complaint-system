@@ -6,6 +6,7 @@ from unittest.mock import patch
 from app import app
 from preprocessor import preprocess_text
 from train_model import train_and_evaluate
+from translator import _glossary_fallback
 
 
 def _make_dummy_wav() -> bytes:
@@ -61,6 +62,21 @@ def test_malayalam_translation_classification():
     assert body["language_detected"] == "Malayalam"
     assert body["was_translated"] is True
     assert body["department_code"] == "PWD"
+
+
+def test_malayalam_road_waterlogging_does_not_misroute_to_water_supply():
+    sample = "മഴ പെയ്യുമ്പോൾ ഈ റോഡിൽ വെള്ളം കെട്ടി നിൽക്കുന്നു"
+    fallback_en = _glossary_fallback(sample)
+    assert "waterlogging" in fallback_en
+    assert "road" in fallback_en
+
+    client = app.test_client()
+    resp = client.post("/classify", json={"text": sample})
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["language_detected"] == "Malayalam"
+    assert body["department_code"] == "PWD"
+    assert body["needs_review"] is False
 
 
 def test_transcribe_auto_detect_malayalam_and_english():

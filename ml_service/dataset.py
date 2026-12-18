@@ -50,6 +50,10 @@ TRAINING_SAMPLES = [
     ("Deep pothole in front of temple road causing daily traffic jams", "PWD"),
     ("Uneven patched road surface throwing riders off scooters", "PWD"),
     ("Bridge approach road sunken by half a foot near abutment", "PWD"),
+    ("When it rains water accumulates and stagnates on this road", "PWD"),
+    ("Rainwater pooling on main road making traffic impossible", "PWD"),
+    ("Stagnant rainwater on damaged road stretch after monsoon rain", "PWD"),
+    ("Road surface flooded with stagnant rainwater near junction", "PWD"),
 
     # Water Supply Board (WSB)
     ("Main drinking water pipeline burst flooding the entire street", "WSB"),
