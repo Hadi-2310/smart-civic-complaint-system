@@ -56,7 +56,7 @@ def classify_complaint(text: str, confidence_threshold: float = 0.25) -> Dict:
         resp = requests.post(
             f"{ML_SERVICE_URL}/classify",
             json={"text": text, "confidence_threshold": confidence_threshold},
-            timeout=5,
+            timeout=15,
         )
         if resp.status_code == 200:
             return resp.json()
