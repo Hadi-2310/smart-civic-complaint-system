@@ -1,0 +1,52 @@
+# Phase II Engineering Process & Worklog
+
+This document records the phased implementation, design decisions, issues discovered during verification, test metrics, and Git history for the **Smart Civic Complaint Prioritization and Response Monitoring System**.
+
+---
+
+## Phase 2.0 — Repository Scaffold & Phased Delivery Setup
+
+- **Commit:** `75a7493`
+- **Repository:** `https://github.com/Hadi-2310/smart-civic-complaint-system` (`main`)
+- **Private Prototype Archive:** `https://github.com/Hadi-2310/smart-civic-complaint-system-prototype` (`main`, private)
+- **Process:**
+  1. Preserved the initial end-to-end prototype on a separate private GitHub repository (`smart-civic-complaint-system-prototype`) so the main repository follows the Phase II modular schedule cleanly.
+  2. Reset `main` to a clean scaffold (`.gitignore`, `.env.example`, `README.md`) with a 4-phase roadmap (`2.1` through `2.4`) aligned to Chapter 3 (Table 3.3, Table 3.5, Figure 3.1) of the Phase I Report.
+
+---
+
+## Phase 2.1 — Intake, Preprocessing & Classification (Modules 1 & 2)
+
+- **Commits:** `dc76b3a` → `b592e9b` → `300c6b6` → `72a47ea` → `942851d`
+- **Detailed Report:** [Phase 2.1 Technical & Evaluation Report](PHASE_2_1_REPORT.md)
+
+### 1. Components Built
+- **Intelligence Layer (`ml_service/`):**
+  - `ml_service/translator.py`: Malayalam Unicode & `langdetect` language detection, `@lru_cache` translation (`MyMemoryTranslator` primary, `GoogleTranslator` secondary, phrase-first inflected Malayalam fallback glossary).
+  - `ml_service/preprocessor.py`: Markup stripping, NLTK tokenization, English stopword removal, and WordNet lemmatization.
+  - `ml_service/dataset.py` & `ml_service/train_model.py`: 154-sample class-imbalanced dataset across 5 departments (`PWD`, `WSB`, `GMC`, `ELB`, `SWA`) + 10 paired Malayalam–English benchmark items; trains `TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)` + cost-sensitive `LinearSVC(class_weight="balanced")`.
+  - `ml_service/app.py`: Isolated Flask microservice on port `5001` exposing `/health`, `/metrics`, `/classify` (confidence-margin routing to `needs_review`), and `/transcribe` (WAV speech-to-text for `ml-IN`, `en-IN`, and `auto` confidence comparison).
+- **Application Layer (`backend/`):**
+  - `backend/models.py` & `backend/services/seed_data.py`: Phase 2.1 SQLAlchemy tables (`Department`, `UserAccount`, `Complaint`, `StatusHistory`, `ComplaintAttachment`) seeded with 5 departments, demo accounts (`citizen`, `officer`, `admin`), and 3 sample complaints including low-confidence `SCC-2026-0125`.
+  - `backend/services/ml_client.py`: HTTP bridge to `ml_service` (`/classify`, `/metrics`, `/transcribe`) with graceful keyword fallback.
+  - `backend/app.py`: REST API on port `5000` handling password/OTP authentication, masked citizen identity, live triage preview (`POST /api/complaints/preview`), validated multipart/JSON intake (`POST /api/complaints`, 10–500 chars, GPS range checks, up to 3 JPEG/PNG attachments), instant `SCC-YYYY-NNNN` Ticket IDs, manual review confirmation (`PATCH /api/complaints/<ticket_no>/review`), and `/api/transcribe`.
+- **Presentation Layer (`frontend/`):**
+  - `frontend/src/components/citizen/SubmitComplaint.jsx` & `frontend/src/utils/wavRecorder.js`: Mobile-first intake card with auto-language badge, character counter, **Voice Language** selector (`Auto (Ml / En)`, `Malayalam (ml-IN)`, `English (en-IN)`), live `SpeechRecognition` streaming + 16 kHz mono PCM WAV recording fallback, live AI triage preview, interactive OpenStreetMap/Leaflet GPS pin placement, and photo evidence strip.
+  - `frontend/src/components/citizen/MyComplaints.jsx` & `CitizenProfile.jsx`: Ticket lookup, intake timeline receipts, OTP/password login, and preferred language selection.
+  - `frontend/src/components/officer/ManualReviewQueue.jsx`: Official review table for low-confidence tickets + live Linear SVM evaluation metrics dashboard.
+
+### 2. Issues Found & Resolved During Verification
+1. **Test upload directory creation ordering (`backend/app.py`):** Moving `Path(app.config["UPLOAD_DIR"]).mkdir(...)` after `test_config` override fixed `FileNotFoundError` during multipart photo upload tests.
+2. **Malayalam & English voice-to-text failures (`b592e9b`):** Replaced single-shot `en-IN`-locked dictation with an explicit `Auto (Ml / En)` / `Malayalam (ml-IN)` / `English (en-IN)` selector, `continuous` + `interimResults` streaming, `en-US` fallback, and a Web Audio 16 kHz WAV recorder calling `POST /api/transcribe`.
+3. **Malayalam road waterlogging misrouted to Water Supply (`72a47ea`):**
+   - *Symptom:* `"മഴ പെയ്യുമ്പോൾ ഈ റോഡിൽ വെള്ളം കെട്ടി നിൽക്കുന്നു"` translated to `"water"` and routed to `Water Supply Board`.
+   - *Root Cause:* `GoogleTranslator` threw `TooManyRequests` on live previews, falling back to a minimal word glossary (`"വെള്ളം"` → `"water"`), while `"Low confidence margin"` was shown even when `needs_review` came from `< 2` tokens.
+   - *Fix:* Added `@lru_cache`, `MyMemoryTranslator` primary translator, phrase-first inflected Malayalam fallback (`"വെള്ളം കെട്ടി നിൽക്കുന്നു"` → `"waterlogging stagnant"`), road rainwater training samples, explicit `review_reason`, and `600 ms` preview debounce.
+4. **Immediate UI update on review confirmation (`300c6b6`):** Updated `ManualReviewQueue.jsx` state immediately from the `PATCH` response so confirmed tickets update/clear without waiting for a manual refresh.
+5. **Stale DB schema & ML client cold-start timeout (`942851d`):** Cleared a leftover prototype `civic_sense.db` causing `NOT NULL` errors on Phase 2.1 inserts, and raised `ml_client.py` `/classify` timeout from `5s` to `15s` so cold-start / first-time translation calls do not time out into fallback mode.
+
+### 3. Verification Summary
+- **ML Unit & Evaluation Tests (`ml_service/test_ml.py`):** `6 passed` (`Test Accuracy: 93.55%`, `Macro F1: 0.9414`, `5-Fold CV Macro F1: 0.9304 ± 0.0784`, `Avg inference latency: 0.292 ms`, `Malayalam 10-pair accuracy: 100%`).
+- **Backend Integration Tests (`backend/test_phase2_1.py`):** `4 passed`.
+- **Frontend Production Build (`npm run build`):** Built cleanly (`vite build`).
+- **Live Browser Verification (`http://localhost:5173/`):** Verified English & Malayalam previews (including `"മഴ പെയ്യുമ്പോൾ ഈ റോഡിൽ വെള്ളം കെട്ടി നിൽക്കുന്നു"` → `Roads (PWD)`, `"When it rains, water accumulates on this road."`), `SCC-2026-0128` submission & intake log, officer sign-in, ML evaluation metrics display, and `SCC-2026-0125` manual review confirmation with zero console or HTTP errors.
