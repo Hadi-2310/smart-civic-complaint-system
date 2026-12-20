@@ -79,6 +79,35 @@ def test_malayalam_road_waterlogging_does_not_misroute_to_water_supply():
     assert body["needs_review"] is False
 
 
+def test_semantic_ambiguity_and_negation_handling():
+    client = app.test_client()
+
+    # Ambiguous rain-on-road near house should trigger manual review / clarification instead of overconfident routing
+    ambig = client.post(
+        "/classify",
+        json={"text": "Water accumulates on the road in front of my house when it rains."},
+    ).get_json()
+    assert ambig["needs_review"] is True
+    assert ambig["clarification_prompt"] is not None
+    assert len(ambig["clarification_options"]) == 2
+
+    # Disambiguated to blocked drain -> Sewage Authority (SWA)
+    drain = client.post(
+        "/classify",
+        json={"text": "Water accumulates on the road when it rains because the drain is blocked."},
+    ).get_json()
+    assert drain["department_code"] == "SWA"
+    assert drain["needs_review"] is False
+
+    # Negation ("not a water pipe leak") -> Roads (PWD)
+    neg = client.post(
+        "/classify",
+        json={"text": "It is not a water pipe leak, the road asphalt is sunken."},
+    ).get_json()
+    assert neg["department_code"] == "PWD"
+    assert neg["needs_review"] is False
+
+
 def test_transcribe_auto_detect_malayalam_and_english():
     client = app.test_client()
     wav_bytes = _make_dummy_wav()

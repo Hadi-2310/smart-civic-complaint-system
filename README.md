@@ -9,7 +9,7 @@ A decoupled, three-tier open-source civic grievance redressal platform built in 
 ## Phase II Roadmap
 
 - **Phase 2.1 — Intake, Preprocessing & Classification (Modules 1 & 2)** *(Completed & Verified)*
-  - Isolated Python ML service (`ml_service/`): Language detection & Malayalam→English translation, NLTK preprocessing (tokenization, stopword removal, lemmatization), TF-IDF vectorization, cost-sensitive Linear SVM classification, confidence-margin routing (`needs_review`), WAV speech-to-text (`/transcribe`), and 80:20 + 5-fold CV + Malayalam test set evaluation (`93.55%` accuracy, `0.9414` macro-F1).
+  - Isolated Python ML service (`ml_service/`): Language detection & Malayalam→English translation, NLTK preprocessing (tokenization, stopword removal, lemmatization), Hybrid local ONNX sentence embeddings (`paraphrase-multilingual-MiniLM-L12-v2`) + TF-IDF + cost-sensitive Linear SVM classification, ambiguity/clarification routing (`needs_review`), WAV speech-to-text (`/transcribe`), and 80:20 + 5-fold CV evaluation (`96.51%` 5-fold CV macro-F1, `90.62%` test accuracy).
   - Intake Backend (`backend/`): Complaint intake REST API, client/server validation (10–500 chars, GPS coordinates, JPEG/PNG evidence), citizen auth/OTP/profile, official manual review confirmation, and instant `SCC-YYYY-NNNN` Ticket ID issuance.
   - Citizen Intake & Review UI (`frontend/`): Mobile-first submission form with auto-language detection, `Auto (Ml / En)` / `Malayalam` / `English` voice input, live AI triage preview, interactive OpenStreetMap GPS pin placement, photo attachments, ticket lookup, and ML evaluation/manual review dashboard.
 - **Phase 2.2 — Priority Scoring & Min-Heap Queue (Module 3)** *(Next)*

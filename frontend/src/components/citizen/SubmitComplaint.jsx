@@ -420,8 +420,29 @@ export default function SubmitComplaint({ user, onSubmitted }) {
                     </div>
                   )}
                   {preview.needs_review && (
-                    <div className="text-amber-700 font-semibold">
-                      {preview.review_reason || `Low confidence margin (${preview.margin})`} — will be routed to Manual Review
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 space-y-2">
+                      <div className="text-amber-800 font-semibold">
+                        {preview.review_reason || `Low confidence margin (${preview.margin})`} — will be routed to Manual Review
+                      </div>
+                      {preview.clarification_prompt && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] text-amber-900">{preview.clarification_prompt}</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(preview.clarification_options || []).map((opt) => (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() =>
+                                  setText((prev) => `${prev.trim()} (${opt.append})`.slice(0, 500))
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-semibold text-amber-900 cursor-pointer"
+                              >
+                                + {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

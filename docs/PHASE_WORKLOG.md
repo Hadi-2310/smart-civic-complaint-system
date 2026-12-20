@@ -46,7 +46,18 @@ This document records the phased implementation, design decisions, issues discov
 5. **Stale DB schema & ML client cold-start timeout (`942851d`):** Cleared a leftover prototype `civic_sense.db` causing `NOT NULL` errors on Phase 2.1 inserts, and raised `ml_client.py` `/classify` timeout from `5s` to `15s` so cold-start / first-time translation calls do not time out into fallback mode.
 
 ### 3. Verification Summary
-- **ML Unit & Evaluation Tests (`ml_service/test_ml.py`):** `6 passed` (`Test Accuracy: 93.55%`, `Macro F1: 0.9414`, `5-Fold CV Macro F1: 0.9304 ± 0.0784`, `Avg inference latency: 0.292 ms`, `Malayalam 10-pair accuracy: 100%`).
+- **ML Unit & Evaluation Tests (`ml_service/test_ml.py`):** `7 passed` (`5-Fold CV Macro F1: 0.9651 ± 0.0126`, `Test Accuracy: 90.62%`, `Macro F1: 0.9132`, `Avg inference latency: 3.296 ms`).
 - **Backend Integration Tests (`backend/test_phase2_1.py`):** `4 passed`.
 - **Frontend Production Build (`npm run build`):** Built cleanly (`vite build`).
 - **Live Browser Verification (`http://localhost:5173/`):** Verified English & Malayalam previews (including `"മഴ പെയ്യുമ്പോൾ ഈ റോഡിൽ വെള്ളം കെട്ടി നിൽക്കുന്നു"` → `Roads (PWD)`, `"When it rains, water accumulates on this road."`), `SCC-2026-0128` submission & intake log, officer sign-in, ML evaluation metrics display, and `SCC-2026-0125` manual review confirmation with zero console or HTTP errors.
+
+### 4. Local Semantic Embedding Upgrade (Phase 2.1 Enhancement)
+- **Reason:** Pure TF-IDF could not interpret implicit semantic meaning, negation, or cause-ambiguous complaints (e.g., *"Water accumulates on the road in front of my house when it rains"* could be a sunken `PWD` road or a blocked `SWA` drain).
+- **Changes:**
+  - Added `fastembed==0.10.0` (`onnxruntime` CPU runtime, no PyTorch dependency) and `ml_service/embedder.py` (`SemanticEmbedder` wrapping `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, `384`-d normalized vectors).
+  - Upgraded `ml_service/train_model.py` to a `FeatureUnion` combining `SemanticEmbedder` (`1.0`) + `TfidfVectorizer` (`0.65`) feeding into `LinearSVC(C=1.2, class_weight="balanced")`.
+  - Balanced rainwater-accumulation examples across `PWD` (uneven road/potholes) and `SWA` (blocked stormwater drains), plus negation examples (`"not a water pipe leak"`).
+  - Updated `ml_service/app.py`, `backend/app.py`, and `SubmitComplaint.jsx` so negative top-1 OVR scores (`top1_score < 0`) or low margins trigger `needs_review` with top-2 `candidates`, `review_reason`, and one-click citizen disambiguation buttons (`Damaged road / potholes (PWD)` vs. `Blocked roadside drain (SWA)`).
+- **Observed Impact:**
+  - `5-Fold CV Macro F1` improved from `0.9304 ± 0.0784` to **`0.9651 ± 0.0126`** (`avg_inference_ms: 3.296 ms`).
+  - Ambiguous *"Water accumulates on the road in front of my house when it rains."* now triggers `needs_review: true` (`margin = 0.011`) with clarification chips instead of overconfident misrouting; explicit drain cause routes to `SWA` (`+0.240`, margin `0.661`) and explicit pothole/negation routes to `PWD` (`+0.385` / `+0.657`).

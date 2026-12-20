@@ -16,8 +16,8 @@ Application Layer (Flask API — port 5000, SQLAlchemy ORM)
 Intelligence Layer (Isolated Flask ML Service — port 5001)
    ├─ Language Detection + Translation (Malayalam → English)
    ├─ NLTK Preprocessing (Markup strip → Tokenize → Stopwords → Lemmatize)
-   ├─ TF-IDF Vectorizer (1–2 ngrams, sublinear TF)
-   └─ Cost-Sensitive Linear SVM (class_weight="balanced") + Margin Check
+   ├─ FeatureUnion: Local ONNX Sentence Embeddings (paraphrase-multilingual-MiniLM-L12-v2, 384-d) + TF-IDF (1–2 ngrams)
+   └─ Cost-Sensitive Linear SVM (class_weight="balanced") + Margin / Ambiguity Check
 ```
 
 ---
@@ -42,32 +42,33 @@ Intelligence Layer (Isolated Flask ML Service — port 5001)
 
 ---
 
-## 3. Linear SVM Evaluation Metrics (`ml_service/artifacts/metrics.json`)
+## 3. Hybrid Linear SVM Evaluation Metrics (`ml_service/artifacts/metrics.json`)
 
-- **Dataset:** 154 samples across 5 departments (`ELB`, `GMC`, `PWD`, `SWA`, `WSB`), stratified **80:20 split** (`123` train / `31` test) + **5-fold cross-validation**.
-- **Held-Out Test Accuracy:** **93.55%** *(Target ≥ 85%)*
-- **Macro Precision / Recall / F1:** **0.9444 / 0.9444 / 0.9414** *(Target ≥ 0.80)*
-- **5-Fold CV Macro F1:** **0.9304 ± 0.0784**
-- **Average Inference Latency:** **0.292 ms / complaint** *(Target < 1,000 ms)*
-- **Malayalam Evaluation Set (10 paired complaints):** English reference accuracy **100%** vs. Translated Malayalam accuracy **100%**.
+- **Architecture:** `Hybrid (sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 + TF-IDF) + LinearSVC`
+- **Dataset:** 160 samples across 5 departments (`ELB`, `GMC`, `PWD`, `SWA`, `WSB`), stratified **80:20 split** (`128` train / `32` test) + **5-fold cross-validation**.
+- **Held-Out Test Accuracy:** **90.62%** *(Target ≥ 85%)*
+- **Macro Precision / Recall / F1:** **0.9083 / 0.9222 / 0.9132** *(Target ≥ 0.80)*
+- **5-Fold CV Macro F1:** **0.9651 ± 0.0126**
+- **Average Inference Latency:** **3.296 ms / complaint** *(Target < 1,000 ms)*
+- **Malayalam Evaluation Set (10 paired complaints):** English reference accuracy **100%** vs. Translated Malayalam accuracy **90%**.
 
 ### Confusion Matrix (Test Split, `classes = [ELB, GMC, PWD, SWA, WSB]`)
 
 | True \ Pred | ELB | GMC | PWD | SWA | WSB |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | **ELB** | 5 | 0 | 0 | 0 | 0 |
-| **GMC** | 0 | 5 | 1 | 0 | 0 |
-| **PWD** | 1 | 0 | 8 | 0 | 0 |
-| **SWA** | 0 | 0 | 0 | 5 | 0 |
+| **GMC** | 0 | 6 | 0 | 0 | 0 |
+| **PWD** | 1 | 0 | 7 | 1 | 0 |
+| **SWA** | 0 | 0 | 1 | 5 | 0 |
 | **WSB** | 0 | 0 | 0 | 0 | 6 |
 
-### Confidence Margin Threshold Curve (`CONFIDENCE_THRESHOLD = 0.25`)
+### Confidence Margin Threshold Curve
 
 | Margin Threshold | Manual Review Share | Auto-Routed Accuracy |
 | :-: | :-: | :-: |
-| `0.10` | 6.45% | 96.55% |
-| `0.15` | 9.68% | 100.0% |
-| `0.20` | 12.90% | 100.0% |
-| **`0.25` (active)** | **12.90%** *(Target ≤ 15%)* | **100.0%** |
-| `0.35` | 19.35% | 100.0% |
-| `0.50` | 29.03% | 100.0% |
+| `0.10` | 6.25% | 96.67% |
+| `0.15` | 6.25% | 96.67% |
+| `0.20` | 12.50% | 96.43% |
+| **`0.25` (active)** | **15.62%** | **100.0%** |
+| `0.35` | 15.62% | 100.0% |
+| `0.50` | 21.88% | 100.0% |

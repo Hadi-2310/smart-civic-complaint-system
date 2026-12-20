@@ -1,4 +1,4 @@
-"""Train and evaluate the cost-sensitive TF-IDF + Linear SVM classifier (Phase 2.1)."""
+"""Train and evaluate the Hybrid Semantic Embedding + TF-IDF Linear SVM classifier."""
 import json
 import time
 from pathlib import Path
@@ -15,10 +15,11 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
-from sklearn.pipeline import Pipeline
+from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.svm import LinearSVC
 
 from dataset import DEPARTMENTS, MALAYALAM_TEST_SET, TRAINING_SAMPLES
+from embedder import DEFAULT_EMBEDDING_MODEL, SemanticEmbedder
 from preprocessor import preprocess_text
 from translator import translate_to_english
 
@@ -36,9 +37,10 @@ def compute_confidence_margin(decision_row: np.ndarray) -> float:
 
 
 def build_pipeline() -> Pipeline:
-    """Create TF-IDF + cost-sensitive LinearSVC pipeline."""
-    return Pipeline(
-        [
+    """Create Hybrid (Sentence Embeddings + TF-IDF) + cost-sensitive LinearSVC pipeline."""
+    features = FeatureUnion(
+        transformer_list=[
+            ("semantic", SemanticEmbedder(model_name=DEFAULT_EMBEDDING_MODEL)),
             (
                 "tfidf",
                 TfidfVectorizer(
@@ -49,10 +51,16 @@ def build_pipeline() -> Pipeline:
                     max_features=10000,
                 ),
             ),
+        ],
+        transformer_weights={"semantic": 1.0, "tfidf": 0.65},
+    )
+    return Pipeline(
+        [
+            ("features", features),
             (
                 "svm",
                 LinearSVC(
-                    C=1.0,
+                    C=1.2,
                     class_weight="balanced",
                     random_state=42,
                     max_iter=5000,
@@ -84,7 +92,6 @@ def train_and_evaluate() -> dict:
     test_scores = eval_pipe.decision_function(X_test)
     test_margins = [compute_confidence_margin(row) for row in test_scores]
 
-    # Section 3.5 Evaluation Plan: accuracy vs manual review share curve across thresholds
     threshold_curve = []
     for thresh in (0.10, 0.15, 0.20, 0.25, 0.35, 0.50):
         auto_idx = [i for i, m in enumerate(test_margins) if m >= thresh]
@@ -113,7 +120,6 @@ def train_and_evaluate() -> dict:
     full_pipe = build_pipeline()
     full_pipe.fit(texts, labels)
 
-    # Malayalam vs English reference evaluation
     en_refs = [en for _, en, _ in MALAYALAM_TEST_SET]
     ml_texts = [ml for ml, _, _ in MALAYALAM_TEST_SET]
     ml_true = [lbl for _, _, lbl in MALAYALAM_TEST_SET]
@@ -125,11 +131,13 @@ def train_and_evaluate() -> dict:
         "pipeline": full_pipe,
         "departments": DEPARTMENTS,
         "classes": list(full_pipe.classes_),
+        "embedding_model": DEFAULT_EMBEDDING_MODEL,
     }
     joblib.dump(payload, MODEL_PATH)
 
     cm = confusion_matrix(y_test, y_pred, labels=classes).tolist()
     metrics = {
+        "model_architecture": f"Hybrid ({DEFAULT_EMBEDDING_MODEL} + TF-IDF) + LinearSVC",
         "total_samples": len(texts),
         "train_samples": len(X_train),
         "test_samples": len(X_test),
@@ -158,6 +166,7 @@ def train_and_evaluate() -> dict:
 if __name__ == "__main__":
     results = train_and_evaluate()
     print(f"Saved model to {MODEL_PATH}")
+    print(f"Architecture: {results['model_architecture']}")
     print(f"Test Accuracy: {results['test_accuracy']:.4f} | Macro F1: {results['macro_f1']:.4f}")
     print(f"5-Fold CV Macro F1: {results['cv_5fold_macro_f1_mean']:.4f} (+/- {results['cv_5fold_macro_f1_std']:.4f})")
     print(f"Avg inference latency: {results['avg_inference_ms']:.3f} ms/complaint")

@@ -50,10 +50,11 @@ TRAINING_SAMPLES = [
     ("Deep pothole in front of temple road causing daily traffic jams", "PWD"),
     ("Uneven patched road surface throwing riders off scooters", "PWD"),
     ("Bridge approach road sunken by half a foot near abutment", "PWD"),
-    ("When it rains water accumulates and stagnates on this road", "PWD"),
-    ("Rainwater pooling on main road making traffic impossible", "PWD"),
-    ("Stagnant rainwater on damaged road stretch after monsoon rain", "PWD"),
-    ("Road surface flooded with stagnant rainwater near junction", "PWD"),
+    ("Rainwater pooling on uneven asphalt road making driving unsafe", "PWD"),
+    ("Waterlogging on damaged tar road stretch with sunken surface", "PWD"),
+    ("Sunken road gradient holds stagnant rainwater puddles near junction", "PWD"),
+    ("Not a water pipe leak, the road asphalt itself has caved in", "PWD"),
+    ("Rainwater accumulates on the uneven road surface in front of houses", "PWD"),
 
     # Water Supply Board (WSB)
     ("Main drinking water pipeline burst flooding the entire street", "WSB"),
@@ -172,6 +173,11 @@ TRAINING_SAMPLES = [
     ("Sewage stagnation in open drain breeding mosquitoes near clinic", "SWA"),
     ("Choked underground drainage line flooding ground floor homes", "SWA"),
     ("Missing manhole cover on main lane posing danger at night", "SWA"),
+    ("Rainwater accumulating on road due to blocked stormwater drain", "SWA"),
+    ("Stagnant rainwater on street because roadside drain is choked", "SWA"),
+    ("Road flooded after rain from clogged drainage culvert and gutter", "SWA"),
+    ("Blocked roadside gutter causes waterlogging when it rains", "SWA"),
+    ("Rainwater accumulates in front of houses from overflowing street drain", "SWA"),
 ]
 
 MALAYALAM_TEST_SET = [

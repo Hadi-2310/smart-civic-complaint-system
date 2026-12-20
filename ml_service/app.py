@@ -78,19 +78,54 @@ def classify():
     t_inf_start = time.perf_counter()
     cleaned_tokens_text = preprocess_text(translated_text)
     decision_scores = pipeline.decision_function([translated_text])[0]
-    pred_idx = int(np.argmax(decision_scores))
+    ranked_indices = np.argsort(decision_scores)[::-1]
+    pred_idx = int(ranked_indices[0])
+    second_idx = int(ranked_indices[1]) if len(ranked_indices) > 1 else pred_idx
     dept_code = classes[pred_idx]
+    second_code = classes[second_idx]
+    top1_score = float(decision_scores[pred_idx])
     margin = compute_confidence_margin(decision_scores)
 
     confidence_norm = float(1.0 / (1.0 + np.exp(-margin)))
     too_short = len(cleaned_tokens_text.split()) < 2
     low_margin = margin < threshold
-    needs_review = bool(low_margin or too_short)
-    review_reason = (
-        "Insufficient descriptive keywords after preprocessing"
-        if too_short
-        else (f"Low confidence margin ({margin:.3f} < {threshold})" if low_margin else None)
-    )
+    out_of_margin = top1_score < 0.0
+    needs_review = bool(low_margin or too_short or out_of_margin)
+
+    candidates = [
+        {
+            "department_code": classes[int(idx)],
+            "department_name": departments.get(classes[int(idx)], classes[int(idx)]),
+            "score": round(float(decision_scores[int(idx)]), 4),
+        }
+        for idx in ranked_indices[:2]
+    ]
+
+    clarification_prompt = None
+    clarification_options = []
+    lowered_en = translated_text.lower()
+    if needs_review and ("rain" in lowered_en or "water" in lowered_en) and "road" in lowered_en:
+        clarification_prompt = (
+            "Rainwater on a road can be a Roads (PWD) surface issue or a blocked drain (Sewage Authority). "
+            "Please clarify the root cause or submit for manual review:"
+        )
+        clarification_options = [
+            {"label": "Damaged road / potholes (PWD)", "append": "due to uneven damaged road and potholes"},
+            {"label": "Blocked roadside drain (SWA)", "append": "because the roadside stormwater drain is blocked"},
+        ]
+
+    if too_short:
+        review_reason = "Insufficient descriptive keywords after preprocessing"
+    elif low_margin:
+        review_reason = (
+            f"Ambiguous between {departments.get(dept_code, dept_code)} and "
+            f"{departments.get(second_code, second_code)} (margin {margin:.3f} < {threshold})"
+        )
+    elif out_of_margin:
+        review_reason = "Low decision certainty — needs clarification or manual review"
+    else:
+        review_reason = None
+
     inference_ms = (time.perf_counter() - t_inf_start) * 1000.0
 
     scores_map = {
@@ -106,6 +141,9 @@ def classify():
             "margin": round(margin, 4),
             "needs_review": needs_review,
             "review_reason": review_reason,
+            "candidates": candidates,
+            "clarification_prompt": clarification_prompt,
+            "clarification_options": clarification_options,
             "language_detected": language_detected,
             "was_translated": was_translated,
             "translated_text": translated_text,
