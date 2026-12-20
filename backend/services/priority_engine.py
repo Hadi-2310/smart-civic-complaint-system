@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 
 HIGH_HAZARD_PHRASES = (
     "live wire",
+    "snapped",
     "snapped wire",
     "exposed wire",
     "high voltage",
@@ -138,10 +139,17 @@ def compute_weighted_priority(
     loc: float,
     age: float,
     weights: Tuple[float, float, float, float] = (0.40, 0.25, 0.20, 0.15),
+    safety_floor: float = 70.0,
 ) -> float:
-    """Compute P = 100 * (w_S*S + w_D*D + w_L*L + w_A*A), clamped to [0, 100]."""
+    """
+    Compute P = 100 * (w_S*S + w_D*D + w_L*L + w_A*A), clamped to [0, 100].
+    Critical life-safety hazards (S >= 0.95) receive a minimum floor so they
+    immediately enter the High risk band even far from schools/hospitals.
+    """
     ws, wd, wl, wa = weights
     score = 100.0 * (ws * s + wd * d + wl * loc + wa * age)
+    if s >= 0.95:
+        score = max(score, safety_floor)
     return round(min(100.0, max(0.0, score)), 2)
 
 

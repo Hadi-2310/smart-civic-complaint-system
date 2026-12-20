@@ -59,6 +59,27 @@ def test_severity_lexicon_location_risk_and_weighted_formula():
     score = compute_weighted_priority(1.0, 0.6, 1.0, 0.5)
     assert score == 82.5
 
+    # Life-safety floor: fresh critical hazard far from POIs still enters High risk (>= 70)
+    s_snap, band_snap, phrase_snap = compute_severity("Power cable snapped across road", "Low")
+    assert s_snap == 1.0 and band_snap == "High" and phrase_snap == "snapped"
+    assert compute_weighted_priority(1.0, 0.0, 0.0, 0.0) == 70.0
+    assert compute_weighted_priority(0.6, 0.0, 0.0, 0.0) == 24.0
+
+
+def test_queue_scoped_to_officer_department(client):
+    login_res = client.post(
+        "/api/auth/login",
+        json={"email": "officer.roads@civic.local", "password": "officer123"},
+    )
+    token = login_res.get_json()["token"]
+
+    res = client.get("/api/queue?department=ELB", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["scoped_department_code"] == "PWD"
+    assert len(body["items"]) >= 1
+    assert all(item["department_code"] == "PWD" for item in body["items"])
+
 
 def test_queue_endpoint_orders_highest_priority_first(client):
     res = client.get("/api/queue")

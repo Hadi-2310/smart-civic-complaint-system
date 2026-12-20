@@ -164,28 +164,32 @@ export default function ManualReviewQueue({ user, onOpenLogin }) {
                   </span>
                 </td>
                 <td className="py-3 px-4 text-right">
-                  <div className="inline-flex items-center gap-1.5">
-                    <select
-                      value={selections[c.ticket_no] || c.department_code}
-                      onChange={(e) =>
-                        setSelections((prev) => ({ ...prev, [c.ticket_no]: e.target.value }))
-                      }
-                      className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
-                    >
-                      {departments.map((d) => (
-                        <option key={d.code} value={d.code}>
-                          {d.code}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => handleConfirm(c.ticket_no, c.department_code)}
-                      className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold"
-                    >
-                      Confirm
-                    </button>
-                  </div>
+                  {c.needs_review ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <select
+                        value={selections[c.ticket_no] || c.department_code}
+                        onChange={(e) =>
+                          setSelections((prev) => ({ ...prev, [c.ticket_no]: e.target.value }))
+                        }
+                        className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
+                      >
+                        {departments.map((d) => (
+                          <option key={d.code} value={d.code}>
+                            {d.code}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirm(c.ticket_no, c.department_code)}
+                        className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold"
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-medium text-slate-400">Confirmed</span>
+                  )}
                 </td>
               </tr>
             ))}

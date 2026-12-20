@@ -62,8 +62,17 @@ def test_manual_review_confirmation_by_officer(client):
     )
     token = login_res.get_json()["token"]
 
-    review_res = client.patch(
+    # Cross-department ticket (SCC-2026-0125 is WSB) must be blocked for PWD officer
+    cross_res = client.patch(
         "/api/complaints/SCC-2026-0125/review",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"department_code": "SWA"},
+    )
+    assert cross_res.status_code == 403
+
+    # Own-department ticket (SCC-2026-0128 is PWD, needs_review=True) succeeds
+    review_res = client.patch(
+        "/api/complaints/SCC-2026-0128/review",
         headers={"Authorization": f"Bearer {token}"},
         json={"department_code": "SWA"},
     )

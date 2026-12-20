@@ -97,3 +97,9 @@ This document records the phased implementation, design decisions, issues discov
   - `backend/app.py`: Wired priority scoring + duplicate detection into `POST /api/complaints`, live priority estimates into `POST /api/complaints/preview`, heap recalculation into `PATCH /api/complaints/<ticket_no>/review`, and added `GET /api/queue` + `GET /api/pois`.
   - `frontend/`: Added `PriorityQueueView.jsx` (`Priority Queue` tab with summary cards, filters, risk bands, progress bars, and `S/D/L/A` factors), live priority preview in `SubmitComplaint.jsx`, and score breakdown in `MyComplaints.jsx`.
 - **Verification:** `ml_service/test_ml.py` (`8 passed`), `backend/test_phase2_1.py` + `test_phase2_2.py` (`9 passed`), and `frontend` `npm run build` succeeded (`3.22s`).
+
+### Post-Review Hardening (Targeted Updates)
+- **Officer Department Scoping (`backend/app.py`):** Enforced server-side `department_id` scoping for `role == "officer"` on `GET /api/queue` (including `summary` and `top_ticket_no`) and blocked cross-department `PATCH /api/complaints/<ticket_no>/review` with HTTP `403`.
+- **Life-Safety Floor & Hazard Phrase (`backend/services/priority_engine.py`):** Added `"snapped"` to `HIGH_HAZARD_PHRASES` and a minimum `safety_floor = 70.0` (`High risk`) for fresh `S >= 0.95` hazards far from POIs.
+- **Review UI Cleanup (`ManualReviewQueue.jsx`):** Restricted the department selector and `Confirm` button strictly to `needs_review` rows.
+- **Report Added:** Created [docs/PHASE_2_2_REPORT.md](PHASE_2_2_REPORT.md).

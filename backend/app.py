@@ -581,9 +581,17 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         order_pos = {cid: idx for idx, cid in enumerate(ranked_ids)}
 
         query = Complaint.query.filter(Complaint.status != "Resolved")
+        current_user = get_current_user()
+        scoped_dept_code = None
+        base_open_query = Complaint.query.filter(Complaint.status != "Resolved")
+        if current_user and current_user.role == "officer" and current_user.department_id:
+            query = query.filter(Complaint.department_id == current_user.department_id)
+            base_open_query = base_open_query.filter(Complaint.department_id == current_user.department_id)
+            scoped_dept = db.session.get(Department, current_user.department_id)
+            scoped_dept_code = scoped_dept.code if scoped_dept else None
         if ward and ward != "All":
             query = query.filter(Complaint.ward == ward)
-        if dept_filter and dept_filter != "All":
+        if dept_filter and dept_filter != "All" and not scoped_dept_code:
             dept = Department.query.filter(
                 (Department.code == dept_filter) | (Department.name == dept_filter)
             ).first()
@@ -609,16 +617,22 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
         top = priority_queue.peek_top()
         top_ticket = None
-        if top:
+        top_score = 0.0
+        if scoped_dept_code and rows:
+            top_ticket = rows[0].ticket_no
+            top_score = round(float(rows[0].priority_score or 0.0), 2)
+        elif not scoped_dept_code and top:
             top_comp = db.session.get(Complaint, top[0])
             top_ticket = top_comp.ticket_no if top_comp else None
+            top_score = top[1]
 
         pw = PriorityWeight.query.filter_by(is_active=True).order_by(PriorityWeight.weight_id.desc()).first()
-        all_open = Complaint.query.filter(Complaint.status != "Resolved").all()
+        all_open = base_open_query.all()
         wards = sorted({c.ward for c in all_open if c.ward})
         return jsonify(
             {
                 "items": items,
+                "scoped_department_code": scoped_dept_code,
                 "weights": {
                     "version_label": pw.version_label if pw else "v2.4",
                     "w_severity": pw.w_severity if pw else 0.40,
@@ -628,11 +642,11 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 },
                 "summary": {
                     "open_count": len(all_open),
-                    "queue_size": len(priority_queue),
+                    "queue_size": len(all_open) if scoped_dept_code else len(priority_queue),
                     "high_risk_count": sum(1 for c in all_open if c.priority_score >= 70.0),
                     "needs_review_count": sum(1 for c in all_open if c.needs_review),
                     "top_ticket_no": top_ticket,
-                    "top_priority_score": top[1] if top else 0.0,
+                    "top_priority_score": top_score,
                 },
                 "wards": wards,
             }
@@ -653,6 +667,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         comp = Complaint.query.filter_by(ticket_no=ticket_no.strip().upper()).first()
         if not comp:
             return jsonify({"error": "Ticket not found"}), 404
+        if user.role == "officer" and user.department_id and comp.department_id != user.department_id:
+            return jsonify({"error": "Officers can only review tickets assigned to their department"}), 403
         data = request.get_json(silent=True) or {}
         dept_code = (data.get("department_code") or "").strip().upper()
         dept = Department.query.filter_by(code=dept_code).first()
