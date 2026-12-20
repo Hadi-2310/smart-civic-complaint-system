@@ -84,3 +84,16 @@ This document records the phased implementation, design decisions, issues discov
   - **Held-Out Test Accuracy:** `90.62%` → **`94.12%`** | **Macro F1:** `0.9132` → **`0.9463`**
   - **5-Fold CV Macro F1:** `0.9651` → **`0.9678 ± 0.0202`** (`avg_inference_ms: 3.718 ms`)
   - **BBMP Zero-Shot (`4,047` real rows):** Accuracy `95.60%` → **`98.59%`**, Macro F1 `0.7576` → **`0.8262`** (`Debris Removal` 119 rows and `Sewerage water left in SWD` fixed).
+
+---
+
+## Phase 2.2 — Priority Scoring & Min-Heap Queue (Module 3)
+
+- **Detailed Report:** [Phase 2.2 Technical & Evaluation Report](PHASE_2_2_REPORT.md)
+- **Components Built:**
+  - `ml_service/app.py`: Added `POST /similarity` computing hybrid (`max(TF-IDF, sentence-embedding)`) cosine similarity for paraphrased and lexical duplicate detection.
+  - `backend/services/priority_engine.py`: Implemented `haversine_meters`, rule-based hazard lexicon (`compute_severity`), OSM school/hospital proximity risk (`compute_location_risk`), complaint age (`compute_age_score`), weighted priority formula (`P = 100 × (0.40 S + 0.25 D + 0.20 L + 0.15 A)`), and thread-safe `MinHeapPriorityQueue` (`heapq` with versioned lazy deletion).
+  - `backend/models.py` & `backend/services/seed_data.py`: Added `poi_location` (5 Attingal/Thiruvananthapuram schools & hospitals) and `priority_weight` (`v2.4`), extended `complaint` with `S/D/L/A/P` columns (7 of 10 schema tables now active), and rebuilt the Min-Heap on startup.
+  - `backend/app.py`: Wired priority scoring + duplicate detection into `POST /api/complaints`, live priority estimates into `POST /api/complaints/preview`, heap recalculation into `PATCH /api/complaints/<ticket_no>/review`, and added `GET /api/queue` + `GET /api/pois`.
+  - `frontend/`: Added `PriorityQueueView.jsx` (`Priority Queue` tab with summary cards, filters, risk bands, progress bars, and `S/D/L/A` factors), live priority preview in `SubmitComplaint.jsx`, and score breakdown in `MyComplaints.jsx`.
+- **Verification:** `ml_service/test_ml.py` (`8 passed`), `backend/test_phase2_1.py` + `test_phase2_2.py` (`9 passed`), and `frontend` `npm run build` succeeded (`3.22s`).

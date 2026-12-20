@@ -10,6 +10,8 @@ import numpy as np
 import speech_recognition as sr
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
 from embedder import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 from preprocessor import preprocess_text
@@ -327,6 +329,60 @@ def transcribe():
             "confidence": round(conf, 3),
         }
     )
+
+
+@app.route("/similarity", methods=["POST"])
+def similarity():
+    """
+    Compute hybrid (sentence embedding + TF-IDF) cosine similarity between a query complaint
+    and open candidate complaints for duplicate detection.
+    """
+    data = request.get_json(silent=True) or {}
+    query = (data.get("query") or "").strip()
+    candidates = data.get("candidates") or []
+    sim_threshold = float(data.get("threshold", 0.55))
+
+    if not query or not candidates:
+        return jsonify({"matches": [], "duplicate_count": 0})
+
+    cand_texts = [str(c.get("text") or "").strip() for c in candidates]
+    corpus = [query] + cand_texts
+
+    # TF-IDF cosine similarity
+    tfidf_sims = np.zeros(len(candidates), dtype=np.float32)
+    try:
+        vectorizer = TfidfVectorizer(preprocessor=preprocess_text, ngram_range=(1, 2))
+        matrix = vectorizer.fit_transform(corpus)
+        tfidf_sims = cosine_similarity(matrix[0:1], matrix[1:]).flatten()
+    except ValueError:
+        pass
+
+    # Semantic cosine similarity (catches paraphrased duplicates!)
+    sem_sims = np.zeros(len(candidates), dtype=np.float32)
+    model = get_embedding_model(DEFAULT_EMBEDDING_MODEL)
+    if model is not None:
+        vecs = np.array(list(model.embed(corpus)), dtype=np.float32)
+        norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+        norms = np.where(norms == 0, 1.0, norms)
+        vecs = vecs / norms
+        sem_sims = vecs[1:] @ vecs[0]
+
+    matches = []
+    for cand, t_sim, s_sim in zip(candidates, tfidf_sims, sem_sims):
+        combined_sim = float(max(t_sim, s_sim)) if model is not None else float(t_sim)
+        if combined_sim >= sim_threshold:
+            matches.append(
+                {
+                    "id": cand.get("id"),
+                    "ticket_no": cand.get("ticket_no"),
+                    "similarity": round(combined_sim, 4),
+                    "tfidf_similarity": round(float(t_sim), 4),
+                    "semantic_similarity": round(float(s_sim), 4),
+                }
+            )
+
+    matches.sort(key=lambda m: -m["similarity"])
+    return jsonify({"matches": matches, "duplicate_count": len(matches)})
 
 
 if __name__ == "__main__":

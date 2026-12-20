@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ClipboardList, Landmark, LogIn, Megaphone, ShieldCheck, User, X } from 'lucide-react';
+import { ClipboardList, Landmark, ListOrdered, LogIn, Megaphone, ShieldCheck, User, X } from 'lucide-react';
 import { api, getStoredUser, setAuthSession } from './api';
 import SubmitComplaint from './components/citizen/SubmitComplaint';
 import MyComplaints from './components/citizen/MyComplaints';
 import CitizenProfile from './components/citizen/CitizenProfile';
 import ManualReviewQueue from './components/officer/ManualReviewQueue';
+import PriorityQueueView from './components/officer/PriorityQueueView';
 
 export default function App() {
   const [tab, setTab] = useState('report'); // 'report' | 'receipts' | 'review' | 'profile'
@@ -40,7 +41,7 @@ export default function App() {
                 Smart Civic Sense
               </h1>
               <p className="text-[11px] text-slate-500">
-                Phase 2.1 — Intake, Preprocessing &amp; Classification
+                Phase 2.2 — Classification, Priority Scoring &amp; Min-Heap Queue
               </p>
             </div>
           </div>
@@ -49,6 +50,7 @@ export default function App() {
             <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
               {[
                 { id: 'report', label: 'Report Issue', icon: Megaphone },
+                { id: 'queue', label: 'Priority Queue', icon: ListOrdered },
                 { id: 'receipts', label: 'Ticket Lookup', icon: ClipboardList },
                 { id: 'review', label: 'ML & Review', icon: ShieldCheck },
                 { id: 'profile', label: 'Profile', icon: User },
@@ -92,6 +94,7 @@ export default function App() {
             }}
           />
         )}
+        {tab === 'queue' && <PriorityQueueView />}
         {tab === 'receipts' && <MyComplaints initialTicketNo={selectedTicket} />}
         {tab === 'review' && (
           <ManualReviewQueue user={user} onOpenLogin={() => setLoginOpen(true)} />

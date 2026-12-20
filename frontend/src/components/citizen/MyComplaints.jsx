@@ -126,6 +126,18 @@ export default function MyComplaints({ initialTicketNo = 'SCC-2026-0123' }) {
               <span className="text-slate-500">Location:</span>
               <div className="font-mono">{ticket.ward} ({ticket.latitude}, {ticket.longitude})</div>
             </div>
+            {ticket.priority_score !== undefined && (
+              <div className="col-span-2 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-slate-500">Priority Score: </span>
+                  <strong className="font-mono text-slate-900">{ticket.priority_score} / 100</strong>
+                  <span className="ml-2 text-[11px] font-semibold text-teal-700">({ticket.risk_band})</span>
+                </div>
+                <span className="font-mono text-[11px] text-slate-600">
+                  S:{ticket.severity_score} · D:{ticket.duplicate_score} · L:{ticket.location_risk} · A:{ticket.age_score}
+                </span>
+              </div>
+            )}
           </div>
 
           {ticket.attachments?.length > 0 && (

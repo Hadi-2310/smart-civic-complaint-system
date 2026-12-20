@@ -166,3 +166,22 @@ def test_transcribe_auto_detect_malayalam_and_english():
         body2 = res2.get_json()
         assert body2["language_detected"] == "English"
         assert body2["transcript"] == "Broken water pipe near school"
+
+
+def test_similarity_endpoint_detects_duplicates():
+    client = app.test_client()
+    res = client.post(
+        "/similarity",
+        json={
+            "query": "Large pothole near the school gate causing accidents",
+            "candidates": [
+                {"id": 1, "ticket_no": "SCC-2026-0123", "text": "Huge crater on road outside school entrance"},
+                {"id": 2, "ticket_no": "SCC-2026-0124", "text": "Transformer sparking near market square"},
+            ],
+            "threshold": 0.55,
+        },
+    )
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["duplicate_count"] >= 1
+    assert body["matches"][0]["ticket_no"] == "SCC-2026-0123"

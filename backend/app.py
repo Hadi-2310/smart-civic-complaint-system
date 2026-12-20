@@ -16,8 +16,28 @@ from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from models import Complaint, ComplaintAttachment, Department, StatusHistory, UserAccount, db, utcnow
-from services.ml_client import classify_complaint, get_ml_metrics, transcribe_audio
+from models import (
+    Complaint,
+    ComplaintAttachment,
+    Department,
+    PoiLocation,
+    PriorityWeight,
+    StatusHistory,
+    UserAccount,
+    db,
+    utcnow,
+)
+from services.ml_client import classify_complaint, find_text_duplicates, get_ml_metrics, transcribe_audio
+from services.priority_engine import (
+    compute_age_score,
+    compute_location_risk,
+    compute_severity,
+    compute_weighted_priority,
+    haversine_meters,
+    priority_queue,
+    risk_band_label,
+    severity_band_from_score,
+)
 from services.seed_data import seed_database
 
 ALLOWED_IMAGE_EXTS = {"png", "jpg", "jpeg"}
@@ -125,6 +145,12 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             "preferred_language": user.preferred_language,
         }
 
+    def _active_weights():
+        pw = PriorityWeight.query.filter_by(is_active=True).order_by(PriorityWeight.weight_id.desc()).first()
+        if not pw:
+            return 0.40, 0.25, 0.20, 0.15
+        return float(pw.w_severity), float(pw.w_duplicate), float(pw.w_location), float(pw.w_age)
+
     def serialize_complaint(comp: Complaint) -> dict:
         history = (
             StatusHistory.query.filter_by(complaint_id=comp.complaint_id)
@@ -132,6 +158,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             .all()
         )
         attachments = ComplaintAttachment.query.filter_by(complaint_id=comp.complaint_id).all()
+        pois = PoiLocation.query.all()
+        _, loc_reason = compute_location_risk(comp.latitude, comp.longitude, pois)
         return {
             "complaint_id": comp.complaint_id,
             "ticket_no": comp.ticket_no,
@@ -147,6 +175,15 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             "department_code": comp.department.code if comp.department else "",
             "confidence": round(comp.confidence, 3),
             "needs_review": comp.needs_review,
+            "severity_score": round(float(comp.severity_score or 0.3), 3),
+            "severity_band": severity_band_from_score(float(comp.severity_score or 0.3)),
+            "duplicate_count": int(comp.duplicate_count or 0),
+            "duplicate_score": round(float(comp.duplicate_score or 0.0), 3),
+            "location_risk": round(float(comp.location_risk or 0.0), 3),
+            "location_reason": loc_reason or "Standard civic zone",
+            "age_score": round(float(comp.age_score or 0.0), 3),
+            "priority_score": round(float(comp.priority_score or 0.0), 2),
+            "risk_band": risk_band_label(float(comp.priority_score or 0.0)),
             "status": comp.status,
             "created_at": comp.created_at.isoformat() + "Z",
             "timeline": [
@@ -167,7 +204,24 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     # -------------------- Health & Reference --------------------
     @app.route("/api/health", methods=["GET"])
     def health():
-        return jsonify({"status": "ok", "phase": "2.1", "complaints": Complaint.query.count()})
+        return jsonify({"status": "ok", "phase": "2.2", "complaints": Complaint.query.count(), "queue_size": len(priority_queue)})
+
+    @app.route("/api/pois", methods=["GET"])
+    def list_pois():
+        pois = PoiLocation.query.all()
+        return jsonify(
+            [
+                {
+                    "poi_id": p.poi_id,
+                    "poi_type": p.poi_type,
+                    "name": p.name,
+                    "latitude": p.latitude,
+                    "longitude": p.longitude,
+                    "risk_weight": p.risk_weight,
+                }
+                for p in pois
+            ]
+        )
 
     @app.route("/api/departments", methods=["GET"])
     def list_departments():
@@ -303,6 +357,14 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         ml_res = classify_complaint(text, conf_thresh, clarification=clarification)
         dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
 
+        lat = float(data.get("latitude", 8.6970))
+        lng = float(data.get("longitude", 76.8150))
+        s_val, s_band, matched_hazard = compute_severity(ml_res["translated_text"], dept.base_severity)
+        pois = PoiLocation.query.all()
+        loc_val, loc_reason = compute_location_risk(lat, lng, pois)
+        weights = _active_weights()
+        est_priority = compute_weighted_priority(s_val, 0.0, loc_val, 0.0, weights=weights)
+
         return jsonify(
             {
                 "department_code": dept.code,
@@ -321,6 +383,12 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 "translated_text": ml_res["translated_text"],
                 "preprocessed_text": ml_res.get("preprocessed_text", ""),
                 "inference_ms": ml_res.get("inference_ms", 0.0),
+                "severity_score": s_val,
+                "severity_band": s_band,
+                "matched_hazard": matched_hazard,
+                "location_risk": loc_val,
+                "location_reason": loc_reason or "Standard civic zone",
+                "estimated_priority": est_priority,
             }
         )
 
@@ -382,6 +450,31 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
         translated_en = ml_res["translated_text"]
 
+        # Phase 2.2: Weighted Priority Scoring (S, D, L, A) -> P in [0, 100]
+        s_val, _, _ = compute_severity(translated_en, dept.base_severity)
+        dup_radius = float(os.environ.get("DUPLICATE_RADIUS_M", "100"))
+        dup_thresh = float(os.environ.get("DUPLICATE_SIMILARITY_THRESHOLD", "0.55"))
+        dup_cap = int(os.environ.get("DUPLICATE_MAX_CAP", "5"))
+        nearby_candidates = []
+        open_same_dept = Complaint.query.filter(
+            Complaint.department_id == dept.department_id,
+            Complaint.status != "Resolved",
+        ).all()
+        for existing in open_same_dept:
+            if haversine_meters(lat, lng, existing.latitude, existing.longitude) <= dup_radius:
+                nearby_candidates.append(
+                    {"id": existing.complaint_id, "ticket_no": existing.ticket_no, "text": existing.description_en}
+                )
+        dup_matches = find_text_duplicates(translated_en, nearby_candidates, threshold=dup_thresh)
+        dup_count = len(dup_matches)
+        d_val = round(min(1.0, dup_count / max(dup_cap, 1)), 3)
+
+        pois = PoiLocation.query.all()
+        loc_val, _ = compute_location_risk(lat, lng, pois)
+        a_val = 0.0
+        weights = _active_weights()
+        p_val = compute_weighted_priority(s_val, d_val, loc_val, a_val, weights=weights)
+
         year = now.year
         initial_status = "Submitted" if ml_res["needs_review"] else "Classified"
 
@@ -401,6 +494,12 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             department_id=dept.department_id,
             confidence=ml_res["confidence"],
             needs_review=ml_res["needs_review"],
+            severity_score=s_val,
+            duplicate_count=dup_count,
+            duplicate_score=d_val,
+            location_risk=loc_val,
+            age_score=a_val,
+            priority_score=p_val,
             status=initial_status,
             created_at=now,
         )
@@ -466,7 +565,78 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
             )
 
         db.session.commit()
+        priority_queue.push_or_update(comp.complaint_id, comp.priority_score, comp.created_at)
         return jsonify(serialize_complaint(comp)), 201
+
+    @app.route("/api/queue", methods=["GET"])
+    def get_priority_queue():
+        """Phase 2.2: Return open complaints ordered by the in-memory heapq Min-Heap."""
+        search = (request.args.get("search") or "").strip().lower()
+        ward = (request.args.get("ward") or "").strip()
+        dept_filter = (request.args.get("department") or "").strip()
+        severity = (request.args.get("severity") or "").strip()
+        needs_review_only = request.args.get("needs_review", "false").lower() == "true"
+
+        ranked_ids = priority_queue.ranked_ids()
+        order_pos = {cid: idx for idx, cid in enumerate(ranked_ids)}
+
+        query = Complaint.query.filter(Complaint.status != "Resolved")
+        if ward and ward != "All":
+            query = query.filter(Complaint.ward == ward)
+        if dept_filter and dept_filter != "All":
+            dept = Department.query.filter(
+                (Department.code == dept_filter) | (Department.name == dept_filter)
+            ).first()
+            if dept:
+                query = query.filter(Complaint.department_id == dept.department_id)
+        if needs_review_only:
+            query = query.filter(Complaint.needs_review.is_(True))
+
+        rows = query.all()
+        rows.sort(key=lambda c: (order_pos.get(c.complaint_id, 999999), -c.priority_score))
+
+        items = []
+        for comp in rows:
+            item = serialize_complaint(comp)
+            if severity and severity != "All":
+                if item["severity_band"].lower() != severity.lower() and item["risk_band"].lower() != severity.lower():
+                    continue
+            if search:
+                haystack = f"{item['ticket_no']} {item['description_en']} {item['department']} {item['ward']}".lower()
+                if search not in haystack:
+                    continue
+            items.append(item)
+
+        top = priority_queue.peek_top()
+        top_ticket = None
+        if top:
+            top_comp = db.session.get(Complaint, top[0])
+            top_ticket = top_comp.ticket_no if top_comp else None
+
+        pw = PriorityWeight.query.filter_by(is_active=True).order_by(PriorityWeight.weight_id.desc()).first()
+        all_open = Complaint.query.filter(Complaint.status != "Resolved").all()
+        wards = sorted({c.ward for c in all_open if c.ward})
+        return jsonify(
+            {
+                "items": items,
+                "weights": {
+                    "version_label": pw.version_label if pw else "v2.4",
+                    "w_severity": pw.w_severity if pw else 0.40,
+                    "w_duplicate": pw.w_duplicate if pw else 0.25,
+                    "w_location": pw.w_location if pw else 0.20,
+                    "w_age": pw.w_age if pw else 0.15,
+                },
+                "summary": {
+                    "open_count": len(all_open),
+                    "queue_size": len(priority_queue),
+                    "high_risk_count": sum(1 for c in all_open if c.priority_score >= 70.0),
+                    "needs_review_count": sum(1 for c in all_open if c.needs_review),
+                    "top_ticket_no": top_ticket,
+                    "top_priority_score": top[1] if top else 0.0,
+                },
+                "wards": wards,
+            }
+        )
 
     @app.route("/api/complaints/<string:ticket_no>", methods=["GET"])
     def get_complaint(ticket_no: str):
@@ -493,6 +663,20 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         comp.department_id = dept.department_id
         comp.needs_review = False
         comp.status = "Classified"
+
+        # Recalculate priority score after department reassignment and update min-heap
+        s_val, _, _ = compute_severity(comp.description_en, dept.base_severity)
+        comp.severity_score = s_val
+        comp.age_score = compute_age_score(comp.created_at, utcnow(), dept.default_sla_hours)
+        comp.priority_score = compute_weighted_priority(
+            comp.severity_score,
+            comp.duplicate_score,
+            comp.location_risk,
+            comp.age_score,
+            weights=_active_weights(),
+        )
+        priority_queue.push_or_update(comp.complaint_id, comp.priority_score, comp.created_at)
+
         db.session.add(
             StatusHistory(
                 complaint_id=comp.complaint_id,

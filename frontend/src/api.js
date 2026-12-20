@@ -72,6 +72,13 @@ export const api = {
     apiFetch(`/complaints${needsReviewOnly ? '?needs_review=true' : ''}`),
   getComplaint: (ticketNo) =>
     apiFetch(`/complaints/${encodeURIComponent(ticketNo)}`),
+  getQueue: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== '' && v !== 'All')
+    ).toString();
+    return apiFetch(`/queue${qs ? `?${qs}` : ''}`);
+  },
+  getPois: () => apiFetch('/pois'),
   confirmReview: (ticketNo, department_code) =>
     apiFetch(`/complaints/${encodeURIComponent(ticketNo)}/review`, {
       method: 'PATCH',

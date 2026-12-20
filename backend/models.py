@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for Phase 2.1: Intake, Classification & Manual Review."""
+"""SQLAlchemy ORM models for Phase 2.2: Intake, Classification, Priority Scoring & Min-Heap Queue."""
 from datetime import datetime, timezone
 from flask_sqlalchemy import SQLAlchemy
 
@@ -40,6 +40,36 @@ class UserAccount(db.Model):
     department = db.relationship("Department", foreign_keys=[department_id])
 
 
+class PriorityWeight(db.Model):
+    __tablename__ = "priority_weight"
+
+    weight_id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    version_label = db.Column(db.String(10), nullable=False, default="v2.4")
+    w_severity = db.Column(db.Float, nullable=False, default=0.40)
+    w_duplicate = db.Column(db.Float, nullable=False, default=0.25)
+    w_location = db.Column(db.Float, nullable=False, default=0.20)
+    w_age = db.Column(db.Float, nullable=False, default=0.15)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    updated_by = db.Column(
+        db.Integer,
+        db.ForeignKey("user_account.user_id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class PoiLocation(db.Model):
+    __tablename__ = "poi_location"
+
+    poi_id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    osm_id = db.Column(db.BigInteger, unique=True, nullable=False)
+    poi_type = db.Column(db.String(20), nullable=False)  # school / hospital
+    name = db.Column(db.String(120), nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    risk_weight = db.Column(db.Float, nullable=False, default=1.0)
+
+
 class Complaint(db.Model):
     __tablename__ = "complaint"
 
@@ -64,6 +94,12 @@ class Complaint(db.Model):
     )
     confidence = db.Column(db.Float, nullable=False, default=0.0)
     needs_review = db.Column(db.Boolean, nullable=False, default=False)
+    severity_score = db.Column(db.Float, nullable=False, default=0.3)
+    duplicate_count = db.Column(db.Integer, nullable=False, default=0)
+    duplicate_score = db.Column(db.Float, nullable=False, default=0.0)
+    location_risk = db.Column(db.Float, nullable=False, default=0.0)
+    age_score = db.Column(db.Float, nullable=False, default=0.0)
+    priority_score = db.Column(db.Float, nullable=False, default=0.0)
     status = db.Column(db.String(15), nullable=False, default="Submitted")
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 

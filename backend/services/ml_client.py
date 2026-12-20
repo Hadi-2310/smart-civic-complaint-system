@@ -96,3 +96,30 @@ def transcribe_audio(audio_bytes: bytes, filename: str, language: str = "auto") 
             return {"error": "Invalid response from transcription service"}, 502
     except requests.RequestException:
         return {"error": "ML transcription service is unavailable (ensure ml_service is running on port 5001)"}, 503
+
+
+def find_text_duplicates(query: str, candidates: list, threshold: float = 0.55) -> list:
+    """Call isolated ML service /similarity endpoint; fall back to Jaccard token overlap."""
+    if not candidates:
+        return []
+    try:
+        resp = requests.post(
+            f"{ML_SERVICE_URL}/similarity",
+            json={"query": query, "candidates": candidates, "threshold": threshold},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            return resp.json().get("matches", [])
+    except requests.RequestException:
+        pass
+
+    q_tokens = set(re.findall(r"[a-z0-9]+", query.lower()))
+    matches = []
+    for cand in candidates:
+        c_tokens = set(re.findall(r"[a-z0-9]+", str(cand.get("text") or "").lower()))
+        if not q_tokens or not c_tokens:
+            continue
+        jaccard = len(q_tokens & c_tokens) / len(q_tokens | c_tokens)
+        if jaccard >= threshold * 0.7:
+            matches.append({"id": cand["id"], "ticket_no": cand.get("ticket_no"), "similarity": round(jaccard, 4)})
+    return matches

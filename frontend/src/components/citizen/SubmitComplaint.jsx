@@ -56,7 +56,7 @@ export default function SubmitComplaint({ user, onSubmitted }) {
     const timer = setTimeout(async () => {
       setPreviewLoading(true);
       try {
-        const res = await api.previewTriage({ text });
+        const res = await api.previewTriage({ text, latitude: lat, longitude: lng });
         setPreview(res);
       } catch {
         setPreview(null);
@@ -65,7 +65,7 @@ export default function SubmitComplaint({ user, onSubmitted }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [text]);
+  }, [text, lat, lng]);
 
   const handleUseGps = () => {
     if (!navigator.geolocation) {
@@ -440,6 +440,18 @@ export default function SubmitComplaint({ user, onSubmitted }) {
                   {preview.was_translated && (
                     <div className="bg-white rounded-lg p-2 border border-slate-200 text-slate-700">
                       <strong>Translated ({preview.language_detected} → En):</strong> {preview.translated_text}
+                    </div>
+                  )}
+                  {preview.estimated_priority !== undefined && (
+                    <div className="bg-white rounded-lg p-2 border border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-slate-500">Severity: </span>
+                        <strong className="text-slate-900">{preview.severity_band}</strong>
+                        <div className="text-[11px] text-teal-700">{preview.location_reason}</div>
+                      </div>
+                      <span className="font-mono font-bold text-slate-900 shrink-0">
+                        Est. {preview.estimated_priority}/100
+                      </span>
                     </div>
                   )}
                   {preview.preprocessed_text && (
