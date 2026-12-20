@@ -44,6 +44,7 @@ This document records the phased implementation, design decisions, issues discov
    - *Fix:* Added `@lru_cache`, `MyMemoryTranslator` primary translator, phrase-first inflected Malayalam fallback (`"വെള്ളം കെട്ടി നിൽക്കുന്നു"` → `"waterlogging stagnant"`), road rainwater training samples, explicit `review_reason`, and `600 ms` preview debounce.
 4. **Immediate UI update on review confirmation (`300c6b6`):** Updated `ManualReviewQueue.jsx` state immediately from the `PATCH` response so confirmed tickets update/clear without waiting for a manual refresh.
 5. **Stale DB schema & ML client cold-start timeout (`942851d`):** Cleared a leftover prototype `civic_sense.db` causing `NOT NULL` errors on Phase 2.1 inserts, and raised `ml_client.py` `/classify` timeout from `5s` to `15s` so cold-start / first-time translation calls do not time out into fallback mode.
+6. **Race-free `ticket_no` & sliding-window rate limiting (`backend/app.py`):** Replaced `Complaint.query.count()` ticket numbering with `flush()`-derived `complaint_id` formatting (`SCC-YYYY-NNNN`) and added `_is_rate_limited` on `/api/complaints/preview` (`40/min`) and `/api/transcribe` (`20/min`).
 
 ### 3. Verification Summary
 - **ML Unit & Evaluation Tests (`ml_service/test_ml.py`):** `7 passed` (`5-Fold CV Macro F1: 0.9651 ± 0.0126`, `Test Accuracy: 90.62%`, `Macro F1: 0.9132`, `Avg inference latency: 3.296 ms`).

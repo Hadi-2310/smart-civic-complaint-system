@@ -1,7 +1,10 @@
 """Application Layer (Phase 2.1): Intake, Preprocessing, Auth, and ML Classification REST API."""
 import os
 import re
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
@@ -19,6 +22,21 @@ from services.seed_data import seed_database
 
 ALLOWED_IMAGE_EXTS = {"png", "jpg", "jpeg"}
 _OTP_STORE = {}
+_RATE_BUCKETS = defaultdict(deque)
+_RATE_LOCK = threading.Lock()
+
+
+def _is_rate_limited(bucket_key: str, max_requests: int = 30, window_sec: int = 60) -> bool:
+    """Simple thread-safe sliding-window in-memory rate limiter."""
+    now_ts = time.monotonic()
+    with _RATE_LOCK:
+        dq = _RATE_BUCKETS[bucket_key]
+        while dq and (now_ts - dq[0]) > window_sec:
+            dq.popleft()
+        if len(dq) >= max_requests:
+            return True
+        dq.append(now_ts)
+        return False
 
 
 def mask_phone(phone: str) -> str:
@@ -174,6 +192,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/transcribe", methods=["POST"])
     def transcribe_endpoint():
         """Proxy recorded WAV audio to ML service for Malayalam/English speech-to-text."""
+        if not app.config.get("TESTING") and _is_rate_limited(f"transcribe:{request.remote_addr}", max_requests=20, window_sec=60):
+            return jsonify({"error": "Too many transcription requests; please wait a moment."}), 429
         audio_file = request.files.get("audio")
         if not audio_file:
             return jsonify({"error": "Audio file is required"}), 400
@@ -271,6 +291,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
     @app.route("/api/complaints/preview", methods=["POST"])
     def preview_triage():
         """Live AI automated department routing preview."""
+        if not app.config.get("TESTING") and _is_rate_limited(f"preview:{request.remote_addr}", max_requests=40, window_sec=60):
+            return jsonify({"error": "Too many preview requests; please slow down."}), 429
         data = request.get_json(silent=True) or {}
         text = (data.get("text") or "").strip()
         clarification = (data.get("clarification") or "").strip()
@@ -361,16 +383,13 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         translated_en = ml_res["translated_text"]
 
         year = now.year
-        seq_num = (Complaint.query.count() or 0) + 123
-        ticket_no = f"SCC-{year}-{seq_num:04d}"
-        while Complaint.query.filter_by(ticket_no=ticket_no).first():
-            seq_num += 1
-            ticket_no = f"SCC-{year}-{seq_num:04d}"
-
         initial_status = "Submitted" if ml_res["needs_review"] else "Classified"
 
+        # Insert with a unique temporary placeholder ticket_no, flush to obtain the DB-assigned
+        # autoincrement complaint_id, then format SCC-YYYY-NNNN atomically (race-free).
+        temp_ticket = f"TMP-{uuid.uuid4().hex[:14]}"
         comp = Complaint(
-            ticket_no=ticket_no,
+            ticket_no=temp_ticket,
             citizen_id=user.user_id,
             input_mode=input_mode,
             language_detected=ml_res["language_detected"],
@@ -387,6 +406,10 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         )
         db.session.add(comp)
         db.session.flush()
+        ticket_no = f"SCC-{year}-{122 + comp.complaint_id:04d}"
+        while Complaint.query.filter_by(ticket_no=ticket_no).first():
+            ticket_no = f"SCC-{year}-{122 + comp.complaint_id:04d}-{uuid.uuid4().hex[:3].upper()}"
+        comp.ticket_no = ticket_no
 
         db.session.add(
             StatusHistory(
