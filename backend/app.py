@@ -273,11 +273,12 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         """Live AI automated department routing preview."""
         data = request.get_json(silent=True) or {}
         text = (data.get("text") or "").strip()
+        clarification = (data.get("clarification") or "").strip()
         if len(text) < 5:
             return jsonify({"error": "Enter at least 5 characters for preview"}), 400
 
         conf_thresh = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.25"))
-        ml_res = classify_complaint(text, conf_thresh)
+        ml_res = classify_complaint(text, conf_thresh, clarification=clarification)
         dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
 
         return jsonify(
@@ -291,6 +292,8 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
                 "candidates": ml_res.get("candidates", []),
                 "clarification_prompt": ml_res.get("clarification_prompt"),
                 "clarification_options": ml_res.get("clarification_options", []),
+                "followup_question": ml_res.get("followup_question"),
+                "followup_options": ml_res.get("followup_options", []),
                 "language_detected": ml_res["language_detected"],
                 "was_translated": ml_res["was_translated"],
                 "translated_text": ml_res["translated_text"],
@@ -310,6 +313,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
         if request.content_type and "multipart/form-data" in request.content_type:
             raw_text = (request.form.get("text") or "").strip()
+            clarification = (request.form.get("clarification") or "").strip()
             input_mode = request.form.get("input_mode", "text")
             lat_raw = request.form.get("latitude")
             lng_raw = request.form.get("longitude")
@@ -318,6 +322,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
         else:
             data = request.get_json(silent=True) or {}
             raw_text = (data.get("text") or "").strip()
+            clarification = (data.get("clarification") or "").strip()
             input_mode = data.get("input_mode", "text")
             lat_raw = data.get("latitude")
             lng_raw = data.get("longitude")
@@ -350,7 +355,7 @@ def create_app(test_config: Optional[dict] = None) -> Flask:
 
         now = utcnow()
         conf_thresh = float(os.environ.get("CONFIDENCE_THRESHOLD", "0.25"))
-        ml_res = classify_complaint(clean_text, conf_thresh)
+        ml_res = classify_complaint(clean_text, conf_thresh, clarification=clarification)
 
         dept = Department.query.filter_by(code=ml_res["department_code"]).first() or Department.query.first()
         translated_en = ml_res["translated_text"]

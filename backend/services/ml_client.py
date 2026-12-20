@@ -50,19 +50,24 @@ def _fallback_classify(text: str, threshold: float) -> Dict:
     }
 
 
-def classify_complaint(text: str, confidence_threshold: float = 0.25) -> Dict:
+def classify_complaint(text: str, confidence_threshold: float = 0.25, clarification: str = "") -> Dict:
     """Call isolated ML service /classify endpoint; fall back gracefully if unavailable."""
+    combined = f"{text}. {clarification}".strip() if clarification else text
     try:
         resp = requests.post(
             f"{ML_SERVICE_URL}/classify",
-            json={"text": text, "confidence_threshold": confidence_threshold},
+            json={
+                "text": text,
+                "clarification": clarification,
+                "confidence_threshold": confidence_threshold,
+            },
             timeout=15,
         )
         if resp.status_code == 200:
             return resp.json()
     except requests.RequestException:
         pass
-    return _fallback_classify(text, confidence_threshold)
+    return _fallback_classify(combined, confidence_threshold)
 
 
 def get_ml_metrics() -> Dict:

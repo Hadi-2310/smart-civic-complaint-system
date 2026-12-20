@@ -38,6 +38,9 @@ export default function SubmitComplaint({ user, onSubmitted }) {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [listening, setListening] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [followupOpen, setFollowupOpen] = useState(false);
+  const [followupData, setFollowupData] = useState(null);
+  const [followupInput, setFollowupInput] = useState('');
   const [error, setError] = useState('');
   const [createdTicket, setCreatedTicket] = useState(null);
 
@@ -215,6 +218,37 @@ export default function SubmitComplaint({ user, onSubmitted }) {
     e.target.value = '';
   };
 
+  const submitWithOptionalClarification = async (clarificationText = '') => {
+    const trimmed = text.trim();
+    setSubmitting(true);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('text', trimmed);
+      if (clarificationText) {
+        formData.append('clarification', clarificationText);
+      }
+      formData.append('input_mode', inputMode);
+      formData.append('latitude', String(lat));
+      formData.append('longitude', String(lng));
+      formData.append('ward', ward);
+      photos.forEach((file) => formData.append('photos', file));
+
+      const res = await api.submitComplaint(formData);
+      setCreatedTicket(res);
+      setFollowupOpen(false);
+      setFollowupData(null);
+      setFollowupInput('');
+      setText('');
+      setPhotos([]);
+      setPreview(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -226,24 +260,18 @@ export default function SubmitComplaint({ user, onSubmitted }) {
 
     setSubmitting(true);
     try {
-      const formData = new FormData();
-      formData.append('text', trimmed);
-      formData.append('input_mode', inputMode);
-      formData.append('latitude', String(lat));
-      formData.append('longitude', String(lng));
-      formData.append('ward', ward);
-      photos.forEach((file) => formData.append('photos', file));
-
-      const res = await api.submitComplaint(formData);
-      setCreatedTicket(res);
-      setText('');
-      setPhotos([]);
-      setPreview(null);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSubmitting(false);
+      const check = preview || (await api.previewTriage({ text: trimmed }));
+      if (check?.needs_review && check?.followup_question) {
+        setFollowupData(check);
+        setFollowupOpen(true);
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      // Proceed to direct submit if preview call fails
     }
+
+    await submitWithOptionalClarification('');
   };
 
   return (
@@ -574,6 +602,83 @@ export default function SubmitComplaint({ user, onSubmitted }) {
           )}
         </button>
       </form>
+
+      {/* Dynamic Follow-Up Disambiguation Modal */}
+      {followupOpen && followupData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
+                  Quick Follow-Up Question
+                </span>
+                <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                  Help us route this directly without manual review
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFollowupOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              {followupData.followup_question}
+            </p>
+
+            <div className="space-y-2">
+              {(followupData.followup_options || []).map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => submitWithOptionalClarification(opt.append)}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl border border-teal-200 bg-teal-50/50 hover:bg-teal-100 text-xs font-semibold text-teal-900 transition cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <label className="text-xs font-medium text-slate-600 block">
+                Or describe the cause in your own words (English / Malayalam):
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={followupInput}
+                  onChange={(e) => setFollowupInput(e.target.value)}
+                  placeholder="e.g., blocked drain / ഓട അടഞ്ഞു"
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={submitting || followupInput.trim().length < 3}
+                  onClick={() => submitWithOptionalClarification(followupInput.trim())}
+                  className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:bg-teal-400 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Answer &amp; Submit
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => submitWithOptionalClarification('')}
+                className="text-xs text-slate-500 hover:text-slate-800 underline cursor-pointer"
+              >
+                Not sure — send to manual review anyway
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

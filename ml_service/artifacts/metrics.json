@@ -130,7 +130,7 @@
       "support": 32.0
     }
   },
-  "avg_inference_ms": 3.296,
+  "avg_inference_ms": 3.657,
   "malayalam_eval": {
     "samples": 10,
     "english_ref_accuracy": 1.0,

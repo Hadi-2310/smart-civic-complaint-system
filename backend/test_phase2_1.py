@@ -83,3 +83,32 @@ def test_transcribe_proxy_endpoint(client):
         )
         assert res.status_code == 200
         assert res.get_json()["transcript"] == "Large pothole"
+
+
+def test_followup_clarification_avoids_manual_review(client):
+    with patch(
+        "app.classify_complaint",
+        return_value={
+            "department_code": "SWA",
+            "department_name": "Sewage Authority",
+            "confidence": 0.72,
+            "needs_review": False,
+            "language_detected": "Malayalam",
+            "was_translated": True,
+            "translated_text": "When it rains on the road, water accumulates. Root cause: blocked drain",
+        },
+    ):
+        res = client.post(
+            "/api/complaints",
+            json={
+                "text": "റോഡിൽ മഴ പെയ്യുമ്പോൾ വെള്ളം കെട്ടിക്കിടക്കുന്നു.",
+                "clarification": "because the roadside stormwater drain is blocked",
+                "latitude": 8.697,
+                "longitude": 76.815,
+            },
+        )
+        assert res.status_code == 201
+        body = res.get_json()
+        assert body["department_code"] == "SWA"
+        assert body["needs_review"] is False
+        assert body["status"] == "Classified"

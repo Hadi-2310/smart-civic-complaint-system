@@ -82,14 +82,26 @@ def test_malayalam_road_waterlogging_does_not_misroute_to_water_supply():
 def test_semantic_ambiguity_and_negation_handling():
     client = app.test_client()
 
-    # Ambiguous rain-on-road near house should trigger manual review / clarification instead of overconfident routing
+    # Ambiguous rain-on-road near house should dynamically reference the complaint itself
     ambig = client.post(
         "/classify",
         json={"text": "Water accumulates on the road in front of my house when it rains."},
     ).get_json()
     assert ambig["needs_review"] is True
-    assert ambig["clarification_prompt"] is not None
-    assert len(ambig["clarification_options"]) == 2
+    assert ambig["followup_question"] is not None
+    assert "Water accumulates" in ambig["followup_question"]
+    assert len(ambig["followup_options"]) >= 2
+
+    # Citizen follow-up clarification resolves ambiguity automatically (reducing manual review)
+    clarified = client.post(
+        "/classify",
+        json={
+            "text": "Water accumulates on the road in front of my house when it rains.",
+            "clarification": "because the roadside stormwater drain is blocked",
+        },
+    ).get_json()
+    assert clarified["department_code"] == "SWA"
+    assert clarified["needs_review"] is False
 
     # Disambiguated to blocked drain -> Sewage Authority (SWA)
     drain = client.post(

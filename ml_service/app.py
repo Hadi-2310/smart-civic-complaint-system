@@ -3,7 +3,7 @@ import io
 import json
 import os
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import joblib
 import numpy as np
@@ -11,6 +11,7 @@ import speech_recognition as sr
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
+from embedder import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 from preprocessor import preprocess_text
 from train_model import METRICS_PATH, MODEL_PATH, compute_confidence_margin, train_and_evaluate
 from translator import translate_to_english
@@ -54,14 +55,123 @@ def metrics():
     return jsonify({"error": "Metrics file not found"}), 404
 
 
+CAUSE_HYPOTHESES = [
+    {
+        "department_code": "PWD",
+        "short": "damaged road surface or potholes",
+        "label": "Damaged road / potholes (PWD)",
+        "anchor": "rainwater pooling in potholes, sunken asphalt, or damaged road surface and footpath",
+        "append": "due to damaged road surface and potholes",
+    },
+    {
+        "department_code": "SWA",
+        "short": "a blocked stormwater drain or overflowing sewer",
+        "label": "Blocked drain / sewage overflow (SWA)",
+        "anchor": "waterlogging or foul smell from a blocked stormwater drain, clogged culvert, or open manhole",
+        "append": "because the roadside stormwater drain or sewer is blocked",
+    },
+    {
+        "department_code": "WSB",
+        "short": "a burst or leaking drinking-water pipe",
+        "label": "Drinking water pipe leak (WSB)",
+        "anchor": "clean drinking water leaking or bursting from a municipal supply pipe or tap",
+        "append": "from a leaking or burst drinking water supply pipe",
+    },
+    {
+        "department_code": "GMC",
+        "short": "uncollected garbage or rotting waste",
+        "label": "Uncollected garbage / waste (GMC)",
+        "anchor": "foul stench from uncollected garbage pile, overflowing dustbin, or dumped waste",
+        "append": "from uncollected garbage and rotting waste",
+    },
+    {
+        "department_code": "ELB",
+        "short": "an electrical pole, live wire, or power fault",
+        "label": "Electrical wire / pole hazard (ELB)",
+        "anchor": "fallen electric pole, exposed live wire, sparking transformer, or streetlight outage",
+        "append": "involving electricity pole, live wire, or power hazard",
+    },
+]
+
+_CAUSE_VECTORS: Optional[np.ndarray] = None
+
+
+def _get_cause_vectors() -> Optional[np.ndarray]:
+    global _CAUSE_VECTORS
+    if _CAUSE_VECTORS is not None:
+        return _CAUSE_VECTORS
+    model = get_embedding_model(DEFAULT_EMBEDDING_MODEL)
+    if model is None:
+        return None
+    vecs = np.array(list(model.embed([h["anchor"] for h in CAUSE_HYPOTHESES])), dtype=np.float32)
+    norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+    norms = np.where(norms == 0, 1.0, norms)
+    _CAUSE_VECTORS = vecs / norms
+    return _CAUSE_VECTORS
+
+
+def _build_followup(
+    translated_text: str,
+    candidates: List[Dict[str, Any]],
+    needs_review: bool,
+) -> Tuple[Optional[str], List[Dict[str, str]]]:
+    """
+    Dynamically generate a single follow-up question grounded in the complaint text itself
+    and the semantically closest competing root causes (no canned multi-question surveys).
+    """
+    if not needs_review:
+        return None, []
+
+    snippet = translated_text.strip().rstrip(".")
+    if len(snippet) > 90:
+        snippet = snippet[:87].rsplit(" ", 1)[0] + "..."
+
+    cause_vecs = _get_cause_vectors()
+    model = get_embedding_model(DEFAULT_EMBEDDING_MODEL)
+
+    selected: List[Dict[str, str]] = []
+    if cause_vecs is not None and model is not None:
+        q_vec = np.array(list(model.embed([translated_text])), dtype=np.float32)[0]
+        q_norm = np.linalg.norm(q_vec) or 1.0
+        q_vec = q_vec / q_norm
+        sims = cause_vecs @ q_vec
+        ranked_cause_idx = np.argsort(sims)[::-1]
+
+        top_codes = {c["department_code"] for c in candidates[:2]}
+        # Keep top 2-3 causes that either match top semantic similarity or top SVM candidates
+        for idx in ranked_cause_idx:
+            hyp = CAUSE_HYPOTHESES[int(idx)]
+            sim_val = float(sims[int(idx)])
+            if len(selected) < 2 or (len(selected) == 2 and (sim_val >= 0.35 or hyp["department_code"] in top_codes)):
+                selected.append(hyp)
+            if len(selected) >= 3:
+                break
+    else:
+        top_codes = [c["department_code"] for c in candidates[:2]]
+        selected = [h for h in CAUSE_HYPOTHESES if h["department_code"] in top_codes]
+        if len(selected) < 2:
+            selected = CAUSE_HYPOTHESES[:3]
+
+    phrases = [h["short"] for h in selected]
+    if len(phrases) == 2:
+        joined = f"{phrases[0]} or {phrases[1]}"
+    else:
+        joined = f"{', '.join(phrases[:-1])}, or {phrases[-1]}"
+
+    question = f'About "{snippet}" — is this caused by {joined}?'
+    options = [{"label": h["label"], "append": h["append"]} for h in selected]
+    return question, options
+
+
 @app.route("/classify", methods=["POST"])
 def classify():
     """
-    Translate (if non-English), preprocess (NLTK), vectorize (TF-IDF),
-    and classify with cost-sensitive Linear SVM.
+    Translate (if non-English), preprocess (NLTK), vectorize (Hybrid Embeddings + TF-IDF),
+    and classify with cost-sensitive Linear SVM. Supports optional citizen follow-up clarification.
     """
     data = request.get_json(silent=True) or {}
     raw_text = (data.get("text") or "").strip()
+    clarification = (data.get("clarification") or "").strip()
     if not raw_text:
         return jsonify({"error": "Complaint text is required"}), 400
 
@@ -73,11 +183,16 @@ def classify():
 
     t_trans_start = time.perf_counter()
     translated_text, language_detected, was_translated = translate_to_english(raw_text)
+    if clarification:
+        clar_en, _, _ = translate_to_english(clarification)
+        combined_en = f"{translated_text}. Root cause: {clar_en}"
+    else:
+        combined_en = translated_text
     translation_ms = (time.perf_counter() - t_trans_start) * 1000.0
 
     t_inf_start = time.perf_counter()
-    cleaned_tokens_text = preprocess_text(translated_text)
-    decision_scores = pipeline.decision_function([translated_text])[0]
+    cleaned_tokens_text = preprocess_text(combined_en)
+    decision_scores = pipeline.decision_function([combined_en])[0]
     ranked_indices = np.argsort(decision_scores)[::-1]
     pred_idx = int(ranked_indices[0])
     second_idx = int(ranked_indices[1]) if len(ranked_indices) > 1 else pred_idx
@@ -101,18 +216,7 @@ def classify():
         for idx in ranked_indices[:2]
     ]
 
-    clarification_prompt = None
-    clarification_options = []
-    lowered_en = translated_text.lower()
-    if needs_review and ("rain" in lowered_en or "water" in lowered_en) and "road" in lowered_en:
-        clarification_prompt = (
-            "Rainwater on a road can be a Roads (PWD) surface issue or a blocked drain (Sewage Authority). "
-            "Please clarify the root cause or submit for manual review:"
-        )
-        clarification_options = [
-            {"label": "Damaged road / potholes (PWD)", "append": "due to uneven damaged road and potholes"},
-            {"label": "Blocked roadside drain (SWA)", "append": "because the roadside stormwater drain is blocked"},
-        ]
+    followup_question, followup_options = _build_followup(combined_en, candidates, needs_review)
 
     if too_short:
         review_reason = "Insufficient descriptive keywords after preprocessing"
@@ -142,11 +246,13 @@ def classify():
             "needs_review": needs_review,
             "review_reason": review_reason,
             "candidates": candidates,
-            "clarification_prompt": clarification_prompt,
-            "clarification_options": clarification_options,
+            "clarification_prompt": followup_question,
+            "clarification_options": followup_options,
+            "followup_question": followup_question,
+            "followup_options": followup_options,
             "language_detected": language_detected,
             "was_translated": was_translated,
-            "translated_text": translated_text,
+            "translated_text": combined_en if clarification else translated_text,
             "preprocessed_text": cleaned_tokens_text,
             "inference_ms": round(inference_ms, 2),
             "translation_ms": round(translation_ms, 2),
