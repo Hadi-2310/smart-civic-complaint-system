@@ -72,3 +72,12 @@ Intelligence Layer (Isolated Flask ML Service — port 5001)
 | **`0.25` (active)** | **15.62%** | **100.0%** |
 | `0.35` | 15.62% | 100.0% |
 | `0.50` | 21.88% | 100.0% |
+
+---
+
+## 4. External Real-World Benchmark: BBMP Bengaluru (`ml_service/bbmp_benchmark.py`)
+
+Evaluated zero-shot on **4,047** mapped real grievances streamed from the public `Vonter/bbmp-citizen-grievances` dataset (`5,000` rows scanned; English category/sub-category labels, no Malayalam or GPS):
+- **Zero-Shot Accuracy:** **95.60%**
+- **Zero-Shot Macro F1:** **0.7576** *(driven by extreme class imbalance: `GMC: 1,965`, `ELB: 1,286`, `PWD: 777`, `SWA: 19`)*
+- **Key Error Patterns:** `Debris Removal / Construction Material` (`119` rows, `PWD` in BBMP vs. `GMC` in training), `Maintenance of SWD` (`15` rows, unseen acronym `SWD`), and `water stagnation` (`4` rows, matching our `PWD` vs. `SWA`/`WSB` ambiguity).

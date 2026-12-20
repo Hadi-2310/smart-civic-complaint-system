@@ -62,3 +62,15 @@ This document records the phased implementation, design decisions, issues discov
 - **Observed Impact:**
   - `5-Fold CV Macro F1` improved from `0.9304 ± 0.0784` to **`0.9651 ± 0.0126`** (`avg_inference_ms: 3.296 ms`).
   - Ambiguous *"Water accumulates on the road in front of my house when it rains."* or `"റോഡിൽ മഴ പെയ്യുമ്പോൾ വെള്ളം കെട്ടിക്കിടക്കുന്നു."` triggers the dynamic complaint-specific follow-up question and auto-routes straight to `SWA` (`margin = 0.661`) or `PWD` (`margin = 0.756`) once clarified; `7` ML tests and `5` backend tests pass (`npm run build` succeeds).
+
+### 5. Real-World BBMP Bengaluru Benchmark (`ml_service/bbmp_benchmark.py`)
+- **Source:** `Vonter/bbmp-citizen-grievances` (`citizen-grievances.csv.gz`), referenced in Section 3.4 of the Phase I Report.
+- **Schema Finding:** Contains structured columns (`Complaint ID`, `Category`, `Sub Category`, `Grievance Date`, `Zone Name`, `Ward Name`, `Grievance Mode`, `Grievance Status`, `Staff Remarks`, `Staff Name`, `Staff Designation`, `Rating`) — **no** raw citizen free-text narratives, **no** Malayalam text, and **no** GPS coordinates. Water Supply (`WSB`) is handled separately by BWSSB in Bengaluru.
+- **Zero-Shot Results (5,000 rows scanned → `4,047` mapped rows evaluated):**
+  - Class distribution: `GMC: 1,965`, `ELB: 1,286`, `PWD: 777`, `SWA: 19` *(illustrates real-world imbalance; `124` `"Road side drains"` rows excluded from single-label scoring as they span `PWD`/`SWA`)*.
+  - **Zero-Shot Accuracy:** **`95.60%`**
+  - **Zero-Shot Macro F1:** **`0.7576`**
+- **Top Real-World Findings:**
+  1. `Maintenance of SWD` (`15` rows) & `Sewerage water left in SWD` (`2` rows) misclassified because the Indian municipal abbreviation **`SWD`** (*Storm Water Drain*) was not in our training corpus.
+  2. `Debris Removal / Construction Material` (`119` rows) is grouped under `Road Maintenance (PWD)` in BBMP, while our training data labeled construction rubble under `GMC`.
+  3. `water stagnation` (`4` rows) and `water leakage on road` (`3` rows) reflect the same real-world ambiguity handled by our dynamic follow-up prompt.
