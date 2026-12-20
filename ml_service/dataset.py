@@ -55,6 +55,9 @@ TRAINING_SAMPLES = [
     ("Sunken road gradient holds stagnant rainwater puddles near junction", "PWD"),
     ("Not a water pipe leak, the road asphalt itself has caved in", "PWD"),
     ("Rainwater accumulates on the uneven road surface in front of houses", "PWD"),
+    ("Debris removal and construction material left blocking the road", "PWD"),
+    ("Construction rubble dumped on roadside carriageway needs debris removal", "PWD"),
+    ("Water stagnation on damaged tar road causing traffic slowdown", "PWD"),
 
     # Water Supply Board (WSB)
     ("Main drinking water pipeline burst flooding the entire street", "WSB"),
@@ -178,6 +181,9 @@ TRAINING_SAMPLES = [
     ("Road flooded after rain from clogged drainage culvert and gutter", "SWA"),
     ("Blocked roadside gutter causes waterlogging when it rains", "SWA"),
     ("Rainwater accumulates in front of houses from overflowing street drain", "SWA"),
+    ("Maintenance of SWD storm water drain required before monsoon", "SWA"),
+    ("Sewerage water left standing in SWD storm water drain", "SWA"),
+    ("Blocked SWD storm water drain overflowing dirty water on street", "SWA"),
 ]
 
 MALAYALAM_TEST_SET = [

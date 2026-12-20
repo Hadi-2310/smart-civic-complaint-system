@@ -1,8 +1,8 @@
 {
   "model_architecture": "Hybrid (sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 + TF-IDF) + LinearSVC",
-  "total_samples": 160,
-  "train_samples": 128,
-  "test_samples": 32,
+  "total_samples": 166,
+  "train_samples": 132,
+  "test_samples": 34,
   "classes": [
     "ELB",
     "GMC",
@@ -10,12 +10,12 @@
     "SWA",
     "WSB"
   ],
-  "test_accuracy": 0.9062,
-  "macro_precision": 0.9083,
-  "macro_recall": 0.9222,
-  "macro_f1": 0.9132,
-  "cv_5fold_macro_f1_mean": 0.9651,
-  "cv_5fold_macro_f1_std": 0.0126,
+  "test_accuracy": 0.9412,
+  "macro_precision": 0.9417,
+  "macro_recall": 0.96,
+  "macro_f1": 0.9463,
+  "cv_5fold_macro_f1_mean": 0.9678,
+  "cv_5fold_macro_f1_std": 0.0202,
   "confusion_matrix": [
     [
       5,
@@ -34,15 +34,15 @@
     [
       1,
       0,
-      7,
+      8,
       1,
       0
     ],
     [
       0,
       0,
-      1,
-      5,
+      0,
+      7,
       0
     ],
     [
@@ -56,32 +56,32 @@
   "threshold_curve": [
     {
       "threshold": 0.1,
-      "manual_review_share": 0.0625,
-      "auto_routed_accuracy": 0.9667
+      "manual_review_share": 0.0,
+      "auto_routed_accuracy": 0.9412
     },
     {
       "threshold": 0.15,
-      "manual_review_share": 0.0625,
-      "auto_routed_accuracy": 0.9667
+      "manual_review_share": 0.0,
+      "auto_routed_accuracy": 0.9412
     },
     {
       "threshold": 0.2,
-      "manual_review_share": 0.125,
-      "auto_routed_accuracy": 0.9643
+      "manual_review_share": 0.0588,
+      "auto_routed_accuracy": 0.9688
     },
     {
       "threshold": 0.25,
-      "manual_review_share": 0.1562,
+      "manual_review_share": 0.0882,
       "auto_routed_accuracy": 1.0
     },
     {
       "threshold": 0.35,
-      "manual_review_share": 0.1562,
+      "manual_review_share": 0.0882,
       "auto_routed_accuracy": 1.0
     },
     {
       "threshold": 0.5,
-      "manual_review_share": 0.2188,
+      "manual_review_share": 0.2059,
       "auto_routed_accuracy": 1.0
     }
   ],
@@ -99,16 +99,16 @@
       "support": 6.0
     },
     "PWD": {
-      "precision": 0.875,
-      "recall": 0.7777777777777778,
-      "f1-score": 0.8235294117647058,
-      "support": 9.0
+      "precision": 1.0,
+      "recall": 0.8,
+      "f1-score": 0.8888888888888888,
+      "support": 10.0
     },
     "SWA": {
-      "precision": 0.8333333333333334,
-      "recall": 0.8333333333333334,
-      "f1-score": 0.8333333333333334,
-      "support": 6.0
+      "precision": 0.875,
+      "recall": 1.0,
+      "f1-score": 0.9333333333333333,
+      "support": 7.0
     },
     "WSB": {
       "precision": 1.0,
@@ -116,21 +116,21 @@
       "f1-score": 1.0,
       "support": 6.0
     },
-    "accuracy": 0.90625,
+    "accuracy": 0.9411764705882353,
     "macro avg": {
-      "precision": 0.9083333333333334,
-      "recall": 0.9222222222222222,
-      "f1-score": 0.9131907308377898,
-      "support": 32.0
+      "precision": 0.9416666666666668,
+      "recall": 0.96,
+      "f1-score": 0.9462626262626262,
+      "support": 34.0
     },
     "weighted avg": {
-      "precision": 0.9075520833333334,
-      "recall": 0.90625,
-      "f1-score": 0.9049131016042781,
-      "support": 32.0
+      "precision": 0.9497549019607845,
+      "recall": 0.9411764705882353,
+      "f1-score": 0.9402257872846107,
+      "support": 34.0
     }
   },
-  "avg_inference_ms": 3.657,
+  "avg_inference_ms": 3.333,
   "malayalam_eval": {
     "samples": 10,
     "english_ref_accuracy": 1.0,

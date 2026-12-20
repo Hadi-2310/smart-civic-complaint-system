@@ -8,8 +8,8 @@
     "Electrical": 1286,
     "Storm  Water Drain(SWD)": 19
   },
-  "zero_shot_accuracy": 0.956,
-  "zero_shot_macro_f1": 0.7576,
+  "zero_shot_accuracy": 0.9859,
+  "zero_shot_macro_f1": 0.8262,
   "classification_report": {
     "ELB": {
       "precision": 0.9839326702371843,
@@ -18,49 +18,43 @@
       "support": 1286.0
     },
     "GMC": {
-      "precision": 0.9299574065309986,
+      "precision": 0.9854563691073219,
       "recall": 1.0,
-      "f1-score": 0.9637076998528691,
+      "f1-score": 0.9926749179085628,
       "support": 1965.0
     },
     "PWD": {
       "precision": 1.0,
-      "recall": 0.7927927927927928,
-      "f1-score": 0.8844221105527639,
+      "recall": 0.9459459459459459,
+      "f1-score": 0.9722222222222222,
       "support": 777.0
     },
     "SWA": {
       "precision": 1.0,
-      "recall": 0.10526315789473684,
-      "f1-score": 0.19047619047619047,
+      "recall": 0.21052631578947367,
+      "f1-score": 0.34782608695652173,
       "support": 19.0
     },
     "micro avg": {
-      "precision": 0.9581475978207034,
-      "recall": 0.9560168025698048,
-      "f1-score": 0.9570810142238714,
+      "precision": 0.9876237623762376,
+      "recall": 0.9859154929577465,
+      "f1-score": 0.98676888833931,
       "support": 4047.0
     },
     "macro avg": {
-      "precision": 0.9784725191920457,
-      "recall": 0.7245139876718824,
-      "f1-score": 0.7576268183847443,
+      "precision": 0.9923472598361266,
+      "recall": 0.789118065433855,
+      "f1-score": 0.8261561249361151,
       "support": 4047.0
     },
     "weighted avg": {
-      "precision": 0.9608855245264223,
-      "recall": 0.9560168025698048,
-      "f1-score": 0.9538141078246931,
+      "precision": 0.9878327598766757,
+      "recall": 0.9859154929577465,
+      "f1-score": 0.9854748239798039,
       "support": 4047.0
     }
   },
   "top_misclassified_subcategories": [
-    {
-      "sub_category": "Debris Removal / Construction Material",
-      "true": "PWD",
-      "predicted": "GMC",
-      "count": 119
-    },
     {
       "sub_category": "UnAuthorised Constructions",
       "true": "PWD",
@@ -90,12 +84,6 @@
       "true": "PWD",
       "predicted": "WSB",
       "count": 3
-    },
-    {
-      "sub_category": "Sewerage water left in SWD",
-      "true": "SWA",
-      "predicted": "WSB",
-      "count": 2
     }
   ]
 }

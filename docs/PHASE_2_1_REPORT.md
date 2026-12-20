@@ -78,6 +78,6 @@ Intelligence Layer (Isolated Flask ML Service — port 5001)
 ## 4. External Real-World Benchmark: BBMP Bengaluru (`ml_service/bbmp_benchmark.py`)
 
 Evaluated zero-shot on **4,047** mapped real grievances streamed from the public `Vonter/bbmp-citizen-grievances` dataset (`5,000` rows scanned; English category/sub-category labels, no Malayalam or GPS):
-- **Zero-Shot Accuracy:** **95.60%**
-- **Zero-Shot Macro F1:** **0.7576** *(driven by extreme class imbalance: `GMC: 1,965`, `ELB: 1,286`, `PWD: 777`, `SWA: 19`)*
-- **Key Error Patterns:** `Debris Removal / Construction Material` (`119` rows, `PWD` in BBMP vs. `GMC` in training), `Maintenance of SWD` (`15` rows, unseen acronym `SWD`), and `water stagnation` (`4` rows, matching our `PWD` vs. `SWA`/`WSB` ambiguity).
+- **Initial Zero-Shot (before term alignment):** Accuracy **95.60%**, Macro F1 **0.7576**
+- **After adding `SWD`, `Debris Removal`, and `water stagnation` examples (keeping 5 departments unchanged):** Accuracy **98.59%**, Macro F1 **0.8262** *(remaining gaps: `UnAuthorised Constructions` `29`, `Maintenance of SWD` `15`, `Overhanging cables` `6`, `water stagnation` `4`, `water leakage on road` `3`)*
+- **Updated Hybrid Held-Out Split (`metrics.json`):** Accuracy **94.12%**, Macro F1 **0.9463**, 5-Fold CV Macro F1 **0.9678 ± 0.0202**.

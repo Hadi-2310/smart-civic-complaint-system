@@ -119,6 +119,18 @@ def test_semantic_ambiguity_and_negation_handling():
     assert neg["department_code"] == "PWD"
     assert neg["needs_review"] is False
 
+    # Short Malayalam drain follow-up reply must not mistranslate "ഓട" as "door"
+    ml_clar = client.post(
+        "/classify",
+        json={
+            "text": "റോഡിൽ മഴ പെയ്യുമ്പോൾ വെള്ളം കെട്ടിക്കിടക്കുന്നു.",
+            "clarification": "ഓട അടഞ്ഞിരിക്കുകയാണ്",
+        },
+    ).get_json()
+    assert "drain" in ml_clar["translated_text"].lower()
+    assert ml_clar["department_code"] == "SWA"
+    assert ml_clar["needs_review"] is False
+
 
 def test_transcribe_auto_detect_malayalam_and_english():
     client = app.test_client()

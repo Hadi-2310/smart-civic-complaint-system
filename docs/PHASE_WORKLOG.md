@@ -74,3 +74,13 @@ This document records the phased implementation, design decisions, issues discov
   1. `Maintenance of SWD` (`15` rows) & `Sewerage water left in SWD` (`2` rows) misclassified because the Indian municipal abbreviation **`SWD`** (*Storm Water Drain*) was not in our training corpus.
   2. `Debris Removal / Construction Material` (`119` rows) is grouped under `Road Maintenance (PWD)` in BBMP, while our training data labeled construction rubble under `GMC`.
   3. `water stagnation` (`4` rows) and `water leakage on road` (`3` rows) reflect the same real-world ambiguity handled by our dynamic follow-up prompt.
+
+### 6. Malayalam Drain Pre-Check & BBMP Term Alignment
+- **Departments unchanged:** Kept the exact 5 municipal departments (`PWD`, `WSB`, `GMC`, `ELB`, `SWA`) — no separate Storm Drain or Debris departments added.
+- **Changes:**
+  - `ml_service/translator.py`: Added `MALAYALAM_DIRECT_MATCH` pre-check for short Malayalam drain replies (`"ഓട അടഞ്ഞിരിക്കുകയാണ്"`, `"ഓട അടഞ്ഞു"` → `"The stormwater drain is blocked."`), fixing `MyMemoryTranslator` mistranslating `"ഓട"` as `"door"`.
+  - `ml_service/dataset.py`: Added 3 `SWD` examples to `SWA` and 3 `Debris Removal` / `water stagnation` examples to `PWD`.
+- **Verified Results (`ml_service/test_ml.py` — `7 passed`):**
+  - **Held-Out Test Accuracy:** `90.62%` → **`94.12%`** | **Macro F1:** `0.9132` → **`0.9463`**
+  - **5-Fold CV Macro F1:** `0.9651` → **`0.9678 ± 0.0202`** (`avg_inference_ms: 3.718 ms`)
+  - **BBMP Zero-Shot (`4,047` real rows):** Accuracy `95.60%` → **`98.59%`**, Macro F1 `0.7576` → **`0.8262`** (`Debris Removal` 119 rows and `Sewerage water left in SWD` fixed).

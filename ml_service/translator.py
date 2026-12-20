@@ -18,8 +18,12 @@ MALAYALAM_RE = re.compile(r"[\u0D00-\u0D7F]")
 
 # Phrase-first + inflected root glossary so offline fallback preserves true civic meaning
 MALAYALAM_PHRASE_FALLBACK = [
+    ("ഓട അടഞ്ഞിരിക്കുകയാണ്", "stormwater drain is blocked"),
+    ("ഓട അടഞ്ഞിരിക്കുന്നു", "stormwater drain is blocked"),
+    ("ഓട അടഞ്ഞു", "stormwater drain blocked"),
     ("വെള്ളം കെട്ടി നിൽക്കുന്നു", "waterlogging stagnant"),
     ("വെള്ളം കെട്ടിനിൽക്കുന്നു", "waterlogging stagnant"),
+    ("വെള്ളം കെട്ടിക്കിടക്കുന്നു", "waterlogging stagnant"),
     ("വെള്ളം കെട്ടി", "waterlogging"),
     ("വെള്ളക്കെട്ട്", "waterlogging"),
     ("കുടിവെള്ള പൈപ്പ്", "drinking water pipe"),
@@ -51,11 +55,23 @@ MALAYALAM_PHRASE_FALLBACK = [
     ("വൈദ്യുതി", "electricity"),
     ("കറന്റ്", "electricity"),
     ("വയർ", "wire"),
-    ("ഓട", "drain"),
+    ("ഓടയിൽ", "in stormwater drain"),
+    ("ഓട", "stormwater drain"),
+    ("അടഞ്ഞിരിക്കുകയാണ്", "is blocked"),
+    ("അടഞ്ഞിരിക്കുന്നു", "is blocked"),
+    ("അടഞ്ഞു", "blocked"),
     ("നിറഞ്ഞു", "overflowing"),
     ("മരം", "tree"),
     ("വീണു", "fallen"),
 ]
+
+# High-precision Malayalam civic phrases that online translators frequently mistranslate
+# (e.g., MyMemory translates "ഓട" [drain] as "door").
+MALAYALAM_DIRECT_MATCH = (
+    ("ഓട അടഞ്ഞിരിക്കുകയാണ്", "The stormwater drain is blocked."),
+    ("ഓട അടഞ്ഞിരിക്കുന്നു", "The stormwater drain is blocked."),
+    ("ഓട അടഞ്ഞു", "The stormwater drain is blocked."),
+)
 
 LANGUAGE_NAMES = {
     "en": "English",
@@ -92,7 +108,12 @@ def _glossary_fallback(text: str) -> str:
 
 @lru_cache(maxsize=512)
 def _cached_translate(text: str, lang_code: str) -> Tuple[str, bool]:
-    """Cached online translation with MyMemory primary and GoogleTranslator secondary."""
+    """Cached online translation with direct civic pre-checks, MyMemory primary, and Google secondary."""
+    if lang_code == "ml":
+        for ml_phrase, en_exact in MALAYALAM_DIRECT_MATCH:
+            if text.strip().rstrip(".!") == ml_phrase:
+                return en_exact, True
+
     if lang_code == "ml" and MyMemoryTranslator is not None:
         try:
             res = MyMemoryTranslator(source="ml-IN", target="en-IN").translate(text)
